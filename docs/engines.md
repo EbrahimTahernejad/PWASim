@@ -44,7 +44,7 @@ The full landmark research, with sources, is in [research-ios-webkit-landmarks.m
 
 - **These are WebKit trunk snapshots, not iOS's WebKit.** They're the same engine generation as the iOS release they're labelled with, but not Apple's shipping build. Feature-detect; don't treat a version as bit-for-bit iOS.
 - **The iOS-only behaviour comes from PWASim**, not from the build: safe areas, standalone mode, the iPhone UA, push permission rules, missing Fullscreen and orientation lock. `pwasim-apis.js` gates it by the chosen iOS version: Push, Notifications and Badging from 16.4; `window.pushManager` and usable Wake Lock from 18.4.
-- **Old builds need an old macOS.** The iOS 15.4 build exists only for macOS 12, so it won't load on a newer Mac. dyld fails, and PWASim reports that the requested engine didn't load.
+- **Builds made for an older macOS.** PWASim allows any build made for this Mac's macOS or older. The macOS 13 build of iOS 16.4 loads on macOS 27 (below); the macOS 12-only iOS 15.4 build hasn't been tried. If a build doesn't load, dyld falls back and PWASim reports that the requested engine didn't load.
 - **Verified on macOS 27.0.1 (2026-12-14):** a WKWebView process started with the `DYLD_*` and `__XPC_DYLD_*` variables loaded the downloaded framework and rendered a page in its WebContent process, for both builds tried:
 
   | Engine | `Bundle(for: WKWebView.self)` | Version | View Transitions | CSS anchor positioning |
