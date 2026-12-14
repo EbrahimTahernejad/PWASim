@@ -56,5 +56,5 @@ The Duo unfolded has no landscape-primary, because its web angle is the physical
 | Web Push, real encryption | ✓ An RFC 8291 aes128gcm push encrypted with CryptoKit by a separate sender (the sender and PWASim's decryptor were both written here from the RFC, not checked against the RFC's test vector) was accepted (201) and shown as a banner inside the device. A tampered tag got 400 (`authenticationFailure`); an unknown subscription got 404. |
 | Declarative Web Push badge on the Dock | Set through `NSApp.dockTile.badgeLabel`; not visually checked. |
 | API gating by iOS version | ✓ Checked on the system engine (iOS 27): Notification, PushManager, setAppBadge, `window.pushManager`, wakeLock present; vibrate and Fullscreen absent. Older engines aren't checked (see below). |
-| Downloaded engines through `DYLD_FRAMEWORK_PATH` | **Not verified yet**: running the downloaded WebKit builds needs the user's go-ahead. |
+| Downloaded engines through `DYLD_FRAMEWORK_PATH` | ✓ r2405 (WebKit 627.1.10+) and r1860 (616.1.17+) loaded instead of the system WebKit and rendered a page. r1860 lacks View Transitions and anchor positioning, as iOS 16.4 does. Details in [engines.md](engines.md). The posture table above was run on the system WebKit only. |
 | iPad | Not measured: Simulator access wasn't granted. |

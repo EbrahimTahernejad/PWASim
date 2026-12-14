@@ -45,4 +45,12 @@ The full landmark research, with sources, is in [research-ios-webkit-landmarks.m
 - **These are WebKit trunk snapshots, not iOS's WebKit.** They're the same engine generation as the iOS release they're labelled with, but not Apple's shipping build. Feature-detect; don't treat a version as bit-for-bit iOS.
 - **The iOS-only behaviour comes from PWASim**, not from the build: safe areas, standalone mode, the iPhone UA, push permission rules, missing Fullscreen and orientation lock. `pwasim-apis.js` gates it by the chosen iOS version: Push, Notifications and Badging from 16.4; `window.pushManager` and usable Wake Lock from 18.4.
 - **Old builds need an old macOS.** The iOS 15.4 build exists only for macOS 12, so it won't load on a newer Mac. dyld fails, and PWASim reports that the requested engine didn't load.
-- **Not verified yet:** loading a downloaded build through `DYLD_FRAMEWORK_PATH` on this Mac. The probe that runs r2405 and r1860 that way is ready, but it needs the user's go-ahead to run the downloaded binaries. Until then only the system WebKit (22625.1.29.11.28 on macOS 27.0.1) is verified.
+- **Verified on macOS 27.0.1 (2026-12-14):** a WKWebView process started with the `DYLD_*` and `__XPC_DYLD_*` variables loaded the downloaded framework and rendered a page in its WebContent process, for both builds tried:
+
+  | Engine | `Bundle(for: WKWebView.self)` | Version | View Transitions | CSS anchor positioning |
+  |---|---|---|---|---|
+  | System | /System/Library/Frameworks/WebKit.framework | 22625.1.29.11.28 | yes | yes |
+  | iOS 27.2 (r2405, mac-26-arm64) | …/engines/r2405/WebKit.framework | 627.1.10+ | yes | yes |
+  | iOS 16.4 (r1860, mac-13-arm64) | …/engines/r1860/WebKit.framework | 616.1.17+ | no | no |
+
+  So a build made for macOS 13 still loads on macOS 27. The other builds haven't been tried.

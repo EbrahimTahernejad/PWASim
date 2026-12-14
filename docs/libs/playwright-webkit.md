@@ -17,4 +17,4 @@
 
 **API used:** none at the code level. PWASim loads the framework in place of the system one with `DYLD_FRAMEWORK_PATH` and `DYLD_LIBRARY_PATH` (and `__XPC_`-prefixed copies for WebKit's XPC services), then uses the normal `WKWebView` API. Version-specific behaviour is feature-detected, never assumed.
 
-**Downloaded on this machine so far:** r2405 (WebKit 627.1.10+, mac-26-arm64) and r1860 (WebKit 616.1.17+, mac-13-arm64), into `~/Library/Application Support/PWASim/engines/`. Running them is pending the user's go-ahead.
+**Downloaded on this machine so far:** r2405 (WebKit 627.1.10+, mac-26-arm64) and r1860 (WebKit 616.1.17+, mac-13-arm64), into `~/Library/Application Support/PWASim/engines/`. Both load and render through the DYLD swap on macOS 27.0.1 (see [../engines.md](../engines.md)).
