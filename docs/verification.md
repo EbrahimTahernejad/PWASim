@@ -1,0 +1,60 @@
+# Verification
+
+**Date:** 2026-12-14.
+**Setup:** PWASim 0.1.0 on macOS 27.0.1 (Apple silicon), System WebKit 22625.1.29.11.28. Reference: Xcode 27.1 iOS Simulator (iOS 27.0 / 27.1).
+
+## Method
+
+1. **Reference.** On a Simulator of each device, a measuring page was added to the Home Screen ("Open as Web App") and opened from its icon. In each posture it posted its values to a local server once the posture had settled. Numbers and sources: [devices.md](devices.md).
+2. **PWASim.** Each device was launched with the test page:
+
+   ```bash
+   open build/PWASim.app --args -device <id> -selfTest YES -quitAfterSelfTest YES -selfTestShots docs/screenshots
+   ```
+
+   The test page was opened with `?report=` pointing at the same server. The self-test drives the real Rotate and Fold paths, the same code as ⌘←, ⌘→ and ⇧⌘F, through every posture the device allows, and saves a screenshot of each.
+3. The two sets of reports were compared field by field.
+
+## Result: every posture matches
+
+✓ means PWASim reported the same value as the Simulator.
+
+| Device | Screen | Posture | Insets (T, R, B, L) | inner W × H | clientHeight / svh | lvh | `window.orientation` | standalone | Shot |
+|---|---|---|---|---|---|---|---|---|---|
+| iPhone Duo | folded | portrait-primary/0 | 0, 84, 34, 0 ✓ | 466 × 678 ✓ | 657 ✓ | 678 ✓ | 0 ✓ | ✓ | [png](screenshots/iphone-duo-folded-portrait-primary-0.png) |
+| iPhone Duo | folded | landscape-primary/90 | 0, 0, 34, 84 ✓ | 678 × 466 ✓ | 445 ✓ | 466 ✓ | 90 ✓ | ✓ | [png](screenshots/iphone-duo-folded-landscape-primary-90.png) |
+| iPhone Duo | folded | landscape-secondary/270 | 0, 84, 34, 0 ✓ | 678 × 466 ✓ | 445 ✓ | 466 ✓ | −90 ✓ | ✓ | [png](screenshots/iphone-duo-folded-landscape-secondary-270.png) |
+| iPhone Duo | unfolded | portrait-primary/0 | 82, 0, 34, 0 ✓ | 669 × 951 ✓ | 930 ✓ | 951 ✓ | 0 ✓ | ✓ | [png](screenshots/iphone-duo-unfolded-portrait-primary-0.png) |
+| iPhone Duo | unfolded | portrait-secondary/180 | 82, 0, 34, 0 ✓ | 669 × 951 ✓ | 930 ✓ | 951 ✓ | 180 ✓ | ✓ | [png](screenshots/iphone-duo-unfolded-portrait-secondary-180.png) |
+| iPhone Duo | unfolded | landscape-secondary/270 | 0, 84, 34, 0 ✓ | 951 × 669 ✓ | 648 ✓ | 669 ✓ | −90 ✓ | ✓ | [png](screenshots/iphone-duo-unfolded-landscape-secondary-270.png) |
+| iPhone 18 Pro | | portrait-primary/0 | 62, 0, 34, 0 ✓ | 402 × 874 ✓ | 812 ✓ | 874 ✓ | 0 ✓ | ✓ | [png](screenshots/iphone-18-pro-portrait-primary-0.png) |
+| iPhone 18 Pro | | landscape-primary/90 | 0, 62, 20, 62 ✓ | 874 × 402 ✓ | 402 ✓ | 402 ✓ | 90 ✓ | ✓ | [png](screenshots/iphone-18-pro-landscape-primary-90.png) |
+| iPhone 18 Pro | | landscape-secondary/270 | 0, 62, 20, 62 ✓ | 874 × 402 ✓ | 402 ✓ | 402 ✓ | −90 ✓ | ✓ | [png](screenshots/iphone-18-pro-landscape-secondary-270.png) |
+| iPhone 17e | | portrait-primary/0 | 47, 0, 34, 0 ✓ | 390 × 844 ✓ | 797 ✓ | 843.98 ✓ | 0 ✓ | ✓ | [png](screenshots/iphone-17e-portrait-primary-0.png) |
+| iPhone 17e | | landscape-primary/90 | 0, 47, 20, 47 ✓ | 844 × 390 ✓ | 390 ✓ | 390 ✓ | 90 ✓ | ✓ | [png](screenshots/iphone-17e-landscape-primary-90.png) |
+| iPhone 17e | | landscape-secondary/270 | 0, 47, 20, 47 ✓ | 844 × 390 ✓ | 390 ✓ | 390 ✓ | −90 ✓ | ✓ | [png](screenshots/iphone-17e-landscape-secondary-270.png) |
+| iPhone SE (2nd gen) | | portrait-primary/0 | 20, 0, 0, 0 ✓ | 375 × 667 ✓ | 647 ✓ | 667 ✓ | 0 ✓ | ✓ | [png](screenshots/iphone-se-2-portrait-primary-0.png) |
+| iPhone SE (2nd gen) | | landscape-primary/90 | 0, 0, 0, 0 ✓ | 667 × 375 ✓ | 375 ✓ | 375 ✓ | 90 ✓ | ✓ | [png](screenshots/iphone-se-2-landscape-primary-90.png) |
+| iPhone SE (2nd gen) | | portrait-secondary/180 | 20, 0, 0, 0 ✓ | 375 × 667 ✓ | 647 ✓ | 667 ✓ | 180 ✓ | ✓ | [png](screenshots/iphone-se-2-portrait-secondary-180.png) |
+| iPhone SE (2nd gen) | | landscape-secondary/270 | 0, 0, 0, 0 ✓ | 667 × 375 ✓ | 375 ✓ | 375 ✓ | −90 ✓ | ✓ | [png](screenshots/iphone-se-2-landscape-secondary-270.png) |
+
+Also true in every posture:
+- `display-mode: standalone` matches and `navigator.standalone === true`;
+- `devicePixelRatio` is the device scale (3, or 2 on the SE);
+- `screen` reports the device's portrait size;
+- scrollbar width is 0;
+- each rotation or fold fired `resize`, `orientationchange` and `screen.orientation` `change`.
+
+The Duo unfolded has no landscape-primary, because its web angle is the physical angle + 270 and the device never turns upside down. The Face ID iPhones and the Duo never reach portrait-secondary; the SE does. All of this is as the Simulator behaves.
+
+## Other checks
+
+| Check | Result |
+|---|---|
+| Rounded screen clips the page | ✓ The web view is masked to the continuous-corner screen outline; checked in window captures (corners were poking out before the mask). |
+| Scroll indicator drag | ✓ `?dragtest=1`: a 100 pt drag on the indicator scrolled the page from 1 to 181 of 580, which is the indicator-to-content ratio. |
+| Web Push, real encryption | ✓ An RFC 8291 aes128gcm push encrypted with CryptoKit by a separate sender (the sender and PWASim's decryptor were both written here from the RFC, not checked against the RFC's test vector) was accepted (201) and shown as a banner inside the device. A tampered tag got 400 (`authenticationFailure`); an unknown subscription got 404. |
+| Declarative Web Push badge on the Dock | Set through `NSApp.dockTile.badgeLabel`; not visually checked. |
+| API gating by iOS version | ✓ Checked on the system engine (iOS 27): Notification, PushManager, setAppBadge, `window.pushManager`, wakeLock present; vibrate and Fullscreen absent. Older engines aren't checked (see below). |
+| Downloaded engines through `DYLD_FRAMEWORK_PATH` | **Not verified yet**: running the downloaded WebKit builds needs the user's go-ahead. |
+| iPad | Not measured: Simulator access wasn't granted. |

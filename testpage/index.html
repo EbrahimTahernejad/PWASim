@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b2545">
+<link rel="manifest" href="manifest.webmanifest">
+<title>PWASim Test</title>
+<style>
+  :root { color-scheme: light dark; --bg: #0b2545; --fg: #eef4ff; --dim: #9fb3d1; --ok: #4ade80; --bad: #f87171; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.35 -apple-system, system-ui, sans-serif; }
+  body { min-height: 100vh; }
+  /* The safe area, drawn: padding comes straight from env(). */
+  .safe { position: fixed; inset: 0; pointer-events: none;
+    border-style: solid; border-color: rgba(250, 204, 21, .28);
+    border-width: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  main { padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 12px); }
+  h1 { font-size: 17px; margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td { padding: 2px 4px; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: top; }
+  td:first-child { color: var(--dim); white-space: nowrap; width: 42%; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  button { font: inherit; padding: 6px 10px; border-radius: 9px; border: 0; background: #1f4b8f; color: #fff; }
+  #log { white-space: pre-wrap; font: 11px ui-monospace, monospace; color: var(--dim); max-height: 30vh; overflow: auto; }
+  /* Probes the runtime can't fake through JS: real CSS lengths. */
+  .probe { position: fixed; visibility: hidden; left: 0; top: 0; width: 1px; }
+  #p-top { height: env(safe-area-inset-top); } #p-right { height: env(safe-area-inset-right); }
+  #p-bottom { height: env(safe-area-inset-bottom); } #p-left { height: env(safe-area-inset-left); }
+  #p-svh { height: 100svh; } #p-lvh { height: 100lvh; } #p-dvh { height: 100dvh; } #p-vh { height: 100vh; }
+</style>
+</head>
+<body>
+<div class="safe"></div>
+<div class="probe" id="p-top"></div><div class="probe" id="p-right"></div><div class="probe" id="p-bottom"></div><div class="probe" id="p-left"></div>
+<div class="probe" id="p-svh"></div><div class="probe" id="p-lvh"></div><div class="probe" id="p-dvh"></div><div class="probe" id="p-vh"></div>
+<main>
+  <h1>PWASim test page</h1>
+  <table id="t"></table>
+  <div class="row">
+    <button id="b-notify">Allow notifications</button>
+    <button id="b-push">Subscribe to push</button>
+    <button id="b-badge">Badge 3</button>
+    <button id="b-loc">Where am I?</button>
+  </div>
+  <div id="log"></div>
+  <div style="height:60vh"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const h = (id) => Math.round(document.getElementById(id).getBoundingClientRect().height * 100) / 100;
+const mq = (q) => matchMedia(q).matches;
+const log = (...a) => { $('#log').textContent = new Date().toLocaleTimeString() + '  ' + a.join(' ') + '\n' + $('#log').textContent; };
+const events = [];
+['resize', 'orientationchange'].forEach((t) => addEventListener(t, () => { events.push(t); measure(t); }));
+screen.orientation && screen.orientation.addEventListener('change', () => { events.push('screen.orientation change'); measure('so'); });
+addEventListener('pwasim-push', (e) => log('push event:', e.detail));
+navigator.serviceWorker && navigator.serviceWorker.register('sw.js').catch((e) => log('sw:', e.message));
+
+function facts() {
+  return {
+    insets: [h('p-top'), h('p-right'), h('p-bottom'), h('p-left')],
+    innerWidth, innerHeight,
+    clientHeight: document.documentElement.clientHeight,
+    scrollbarWidth: innerWidth - document.documentElement.clientWidth,
+    svh: h('p-svh'), lvh: h('p-lvh'), dvh: h('p-dvh'), vh: h('p-vh'),
+    dpr: devicePixelRatio,
+    screen: [screen.width, screen.height],
+    orientation: screen.orientation ? screen.orientation.type + '/' + screen.orientation.angle : 'n/a',
+    windowOrientation: window.orientation,
+    displayModeStandalone: mq('(display-mode: standalone)'),
+    navigatorStandalone: navigator.standalone === true,
+    hover: mq('(hover: hover)'), pointerCoarse: mq('(pointer: coarse)'),
+    touch: 'ontouchstart' in window, maxTouchPoints: navigator.maxTouchPoints, platform: navigator.platform,
+    ua: navigator.userAgent,
+    runtime: window.__pwasimApisError || (!!window.__pwasim && !!window.__pwasimApis),
+    apis: {
+      Notification: 'Notification' in window, PushManager: 'PushManager' in window, setAppBadge: 'setAppBadge' in navigator,
+      declarativePush: 'pushManager' in window, wakeLock: 'wakeLock' in navigator, vibrate: 'vibrate' in navigator,
+      fullscreen: document.fullscreenEnabled === true, viewTransitions: 'startViewTransition' in document,
+      popover: HTMLElement.prototype.hasOwnProperty('popover'), anchor: CSS.supports('anchor-name: --a'),
+      navigationAPI: 'navigation' in window, has: CSS.supports('selector(:has(a))'),
+    },
+    events: events.slice(-6),
+  };
+}
+
+function render(f) {
+  const rows = [
+    ['env(safe-area-inset-*)', f.insets.join(' · ')],
+    ['innerWidth × innerHeight', f.innerWidth + ' × ' + f.innerHeight],
+    ['clientHeight', f.clientHeight],
+    ['scrollbar width (iOS: 0)', f.scrollbarWidth, f.scrollbarWidth === 0],
+    ['100svh / lvh / dvh / vh', [f.svh, f.lvh, f.dvh, f.vh].join(' / ')],
+    ['devicePixelRatio', f.dpr],
+    ['screen', f.screen.join(' × ')],
+    ['orientation', f.orientation + ' (window.orientation ' + f.windowOrientation + ')'],
+    ['display-mode: standalone', f.displayModeStandalone, f.displayModeStandalone],
+    ['navigator.standalone', f.navigatorStandalone, f.navigatorStandalone],
+    ['hover / coarse pointer', f.hover + ' / ' + f.pointerCoarse],
+    ['touch · maxTouchPoints · platform', f.touch + ' · ' + f.maxTouchPoints + ' · ' + f.platform],
+    ['APIs', Object.entries(f.apis).map(([k, v]) => (v ? '✓ ' : '✗ ') + k).join('  ')],
+    ['PWASim runtime', f.runtime],
+    ['user agent', f.ua],
+    ['events', f.events.join(', ') || '—'],
+  ];
+  $('#t').innerHTML = rows.map(([k, v, check]) =>
+    `<tr><td>${k}</td><td class="${check === undefined ? '' : (check ? 'ok' : 'bad')}">${v}</td></tr>`).join('');
+}
+
+const report = new URLSearchParams(location.search).get('report');
+let timer = 0;
+function measure(why) {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    const f = facts();
+    render(f);
+    if (report) fetch(report, { method: 'POST', body: JSON.stringify({ why, label: new URLSearchParams(location.search).get('label') || '', r: f }) }).catch(() => {});
+  }, 120);
+}
+addEventListener('load', () => measure('load'));
+// ?dragtest=1: grab the page's scroll indicator and drag it down 100px (PWASim self-check).
+if (new URLSearchParams(location.search).get('dragtest')) addEventListener('load', () => setTimeout(() => {
+  const se = document.scrollingElement; se.scrollTop = 1;
+  setTimeout(() => {
+    const bars = [...document.querySelectorAll('#__pwasim-scroll-indicators > div')].filter((d) => d.style.opacity === '1');
+    const bar = bars[0]; if (!bar) { fetch(report, { method: 'POST', body: JSON.stringify({ why: 'dragtest', label: 'drag', r: { error: 'no indicator' } }) }); return; }
+    const r = bar.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 10;
+    const before = se.scrollTop;
+    const ev = (t, yy) => bar.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 1, clientX: x, clientY: yy, isPrimary: true }));
+    ev('pointerenter', y); ev('pointerdown', y); ev('pointermove', y + 50); ev('pointermove', y + 100);
+    const pill = bar.firstElementChild.getBoundingClientRect();
+    ev('pointerup', y + 100);
+    fetch(report, { method: 'POST', body: JSON.stringify({ why: 'dragtest', label: 'drag', r: {
+      before, after: se.scrollTop, max: se.scrollHeight - se.clientHeight, bar: [r.left, r.top, r.width, r.height], grabbedPillWidth: pill.width,
+      blocksTapsWhenFaded: getComputedStyle(bar).pointerEvents } }) });
+  }, 200);
+}, 500));
+setInterval(() => measure('tick'), 3000);
+
+$('#b-notify').onclick = async () => log('permission:', await Notification.requestPermission());
+$('#b-push').onclick = async () => {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true,
+      applicationServerKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U' });
+    log('subscribed:', JSON.stringify(sub.toJSON()));
+  } catch (e) { log('subscribe failed:', e.name, e.message); }
+};
+$('#b-badge').onclick = () => navigator.setAppBadge ? navigator.setAppBadge(3).then(() => log('badge set')) : log('no Badging API on this iOS');
+$('#b-loc').onclick = () => navigator.geolocation.getCurrentPosition(
+  (p) => log('location:', p.coords.latitude.toFixed(5), p.coords.longitude.toFixed(5), '±' + p.coords.accuracy + 'm'),
+  (e) => log('location error:', e.code, e.message));
+</script>
+</body>
+</html>

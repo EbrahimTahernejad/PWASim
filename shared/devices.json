@@ -1,0 +1,609 @@
+{
+ "schema": 1,
+ "note": "Every number has a source in docs/devices.md. Geometry is given for the screen's portrait-primary orientation (angle 0); PWASim rotates it for the other angles. Insets are [top, right, bottom, left] in CSS px (= iOS points).",
+ "devices": [
+  {
+   "id": "iphone-duo",
+   "name": "iPhone Duo",
+   "model": "iPhone19,4",
+   "os": "iOS 27.1",
+   "scale": 3,
+   "ppi": 460,
+   "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+   "platform": "iPhone",
+   "maxTouchPoints": 5,
+   "screenReport": [
+    466,
+    678
+   ],
+   "frameColor": "#3a3a3d",
+   "fold": {
+    "folded": "outer",
+    "unfolded": "inner",
+    "unfoldedAngleOffset": 270
+   },
+   "screens": {
+    "outer": {
+     "label": "Folded",
+     "size": [
+      466,
+      678
+     ],
+     "corners": [
+      8,
+      59,
+      59,
+      8
+     ],
+     "bezel": [
+      11,
+      11,
+      11,
+      15
+     ],
+     "hinge": "left",
+     "cutout": {
+      "shape": "circle",
+      "rect": [
+       400.1,
+       29.4,
+       36.5,
+       36.5
+      ]
+     },
+     "homeIndicator": {
+      "width": 174,
+      "height": 5,
+      "bottom": 8
+     },
+     "smallViewportInset": 21,
+     "buttons": [
+      {
+       "edge": "top",
+       "from": 250,
+       "length": 46
+      },
+      {
+       "edge": "top",
+       "from": 306,
+       "length": 46
+      },
+      {
+       "edge": "right",
+       "from": 150,
+       "length": 70
+      }
+     ],
+     "orientations": {
+      "0": {
+       "type": "portrait-primary",
+       "insets": [
+        0,
+        84,
+        34,
+        0
+       ],
+       "statusBar": {
+        "edge": "right",
+        "size": 84,
+        "layout": "vertical",
+        "center": 48,
+        "start": 79
+       }
+      },
+      "90": {
+       "type": "landscape-primary",
+       "insets": [
+        0,
+        0,
+        34,
+        84
+       ],
+       "statusBar": null
+      },
+      "270": {
+       "type": "landscape-secondary",
+       "insets": [
+        0,
+        84,
+        34,
+        0
+       ],
+       "statusBar": null
+      }
+     }
+    },
+    "inner": {
+     "label": "Unfolded",
+     "size": [
+      669,
+      951
+     ],
+     "corners": [
+      55,
+      55,
+      55,
+      55
+     ],
+     "bezel": [
+      11,
+      11,
+      11,
+      11
+     ],
+     "crease": "horizontal",
+     "cutout": null,
+     "homeIndicator": {
+      "width": 239,
+      "height": 5,
+      "bottom": 8
+     },
+     "smallViewportInset": 21,
+     "buttons": [
+      {
+       "edge": "right",
+       "from": 250,
+       "length": 46
+      },
+      {
+       "edge": "right",
+       "from": 306,
+       "length": 46
+      },
+      {
+       "edge": "top",
+       "from": 150,
+       "length": 70
+      }
+     ],
+     "orientations": {
+      "0": {
+       "type": "portrait-primary",
+       "insets": [
+        82,
+        0,
+        34,
+        0
+       ],
+       "statusBar": {
+        "edge": "top",
+        "size": 82,
+        "layout": "trailing",
+        "center": 44,
+        "start": 27
+       }
+      },
+      "90": {
+       "type": "landscape-primary",
+       "insets": [
+        0,
+        84,
+        34,
+        0
+       ],
+       "statusBar": {
+        "edge": "right",
+        "size": 84,
+        "layout": "vertical",
+        "center": 49,
+        "start": 31
+       },
+       "homeWidth": 245
+      },
+      "180": {
+       "type": "portrait-secondary",
+       "insets": [
+        82,
+        0,
+        34,
+        0
+       ],
+       "statusBar": {
+        "edge": "top",
+        "size": 82,
+        "layout": "trailing",
+        "center": 44,
+        "start": 27
+       }
+      },
+      "270": {
+       "type": "landscape-secondary",
+       "insets": [
+        0,
+        84,
+        34,
+        0
+       ],
+       "statusBar": {
+        "edge": "right",
+        "size": 84,
+        "layout": "vertical",
+        "center": 49,
+        "start": 31
+       },
+       "homeWidth": 245
+      }
+     }
+    }
+   },
+   "physicalAngles": [
+    0,
+    90,
+    270
+   ]
+  },
+  {
+   "id": "iphone-18-pro",
+   "name": "iPhone 18 Pro",
+   "model": "iPhone19,2",
+   "os": "iOS 27.0",
+   "scale": 3,
+   "ppi": 460,
+   "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+   "platform": "iPhone",
+   "maxTouchPoints": 5,
+   "screenReport": [
+    402,
+    874
+   ],
+   "frameColor": "#2c2c2e",
+   "physicalAngles": [
+    0,
+    90,
+    270
+   ],
+   "screens": {
+    "main": {
+     "label": "iPhone 18 Pro",
+     "size": [
+      402,
+      874
+     ],
+     "corners": [
+      62,
+      62,
+      62,
+      62
+     ],
+     "bezel": [
+      17,
+      17,
+      17,
+      17
+     ],
+     "cutout": {
+      "shape": "pill",
+      "rect": [
+       153.9,
+       13.9,
+       94.2,
+       36.8
+      ]
+     },
+     "homeIndicator": {
+      "width": 143,
+      "height": 5,
+      "bottom": 8
+     },
+     "buttons": [
+      {
+       "edge": "left",
+       "from": 143,
+       "length": 34
+      },
+      {
+       "edge": "left",
+       "from": 204,
+       "length": 64
+      },
+      {
+       "edge": "left",
+       "from": 283,
+       "length": 64
+      },
+      {
+       "edge": "right",
+       "from": 245,
+       "length": 101
+      }
+     ],
+     "orientations": {
+      "0": {
+       "type": "portrait-primary",
+       "insets": [
+        62,
+        0,
+        34,
+        0
+       ],
+       "smallViewportInset": 62,
+       "statusBar": {
+        "edge": "top",
+        "size": 62,
+        "layout": "ears",
+        "center": 32.3,
+        "start": 9.5
+       }
+      },
+      "90": {
+       "type": "landscape-primary",
+       "insets": [
+        0,
+        62,
+        20,
+        62
+       ],
+       "smallViewportInset": 0,
+       "statusBar": null,
+       "homeWidth": 225
+      },
+      "270": {
+       "type": "landscape-secondary",
+       "insets": [
+        0,
+        62,
+        20,
+        62
+       ],
+       "smallViewportInset": 0,
+       "statusBar": null,
+       "homeWidth": 225
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "iphone-17e",
+   "name": "iPhone 17e",
+   "model": "iPhone18,5",
+   "os": "iOS 27.0",
+   "scale": 3,
+   "ppi": 460,
+   "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+   "platform": "iPhone",
+   "maxTouchPoints": 5,
+   "screenReport": [
+    390,
+    844
+   ],
+   "frameColor": "#e8e4dc",
+   "physicalAngles": [
+    0,
+    90,
+    270
+   ],
+   "screens": {
+    "main": {
+     "label": "iPhone 17e",
+     "size": [
+      390,
+      844
+     ],
+     "corners": [
+      47.33,
+      47.33,
+      47.33,
+      47.33
+     ],
+     "bezel": [
+      19,
+      19,
+      19,
+      19
+     ],
+     "cutout": {
+      "shape": "notch",
+      "rect": [
+       106.12,
+       0,
+       177.76,
+       33.67
+      ],
+      "radius": 21,
+      "flare": 8
+     },
+     "homeIndicator": {
+      "width": 139,
+      "height": 5,
+      "bottom": 8
+     },
+     "buttons": [
+      {
+       "edge": "left",
+       "from": 141,
+       "length": 32
+      },
+      {
+       "edge": "left",
+       "from": 202,
+       "length": 72
+      },
+      {
+       "edge": "left",
+       "from": 281,
+       "length": 72
+      },
+      {
+       "edge": "right",
+       "from": 243,
+       "length": 117
+      }
+     ],
+     "orientations": {
+      "0": {
+       "type": "portrait-primary",
+       "insets": [
+        47,
+        0,
+        34,
+        0
+       ],
+       "smallViewportInset": 47,
+       "statusBar": {
+        "edge": "top",
+        "size": 47,
+        "layout": "ears",
+        "center": 26,
+        "start": 21.3
+       }
+      },
+      "90": {
+       "type": "landscape-primary",
+       "insets": [
+        0,
+        47,
+        20,
+        47
+       ],
+       "smallViewportInset": 0,
+       "statusBar": null
+      },
+      "270": {
+       "type": "landscape-secondary",
+       "insets": [
+        0,
+        47,
+        20,
+        47
+       ],
+       "smallViewportInset": 0,
+       "statusBar": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "iphone-se-2",
+   "name": "iPhone SE (2nd generation)",
+   "model": "iPhone12,8",
+   "os": "iOS 27.0",
+   "scale": 2,
+   "ppi": 326,
+   "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+   "platform": "iPhone",
+   "maxTouchPoints": 5,
+   "screenReport": [
+    375,
+    667
+   ],
+   "frameColor": "#2b2b2d",
+   "physicalAngles": [
+    0,
+    90,
+    180,
+    270
+   ],
+   "screens": {
+    "main": {
+     "label": "iPhone SE (2nd generation)",
+     "size": [
+      375,
+      667
+     ],
+     "corners": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "bezel": [
+      111,
+      19,
+      111,
+      19
+     ],
+     "bodyCorners": [
+      61,
+      61,
+      61,
+      61
+     ],
+     "homeButton": {
+      "diameter": 67,
+      "center": 56.5
+     },
+     "buttons": [
+      {
+       "edge": "left",
+       "from": 3,
+       "length": 36
+      },
+      {
+       "edge": "left",
+       "from": 77,
+       "length": 68
+      },
+      {
+       "edge": "left",
+       "from": 158,
+       "length": 68
+      },
+      {
+       "edge": "right",
+       "from": 77,
+       "length": 68
+      }
+     ],
+     "orientations": {
+      "0": {
+       "type": "portrait-primary",
+       "insets": [
+        20,
+        0,
+        0,
+        0
+       ],
+       "smallViewportInset": 20,
+       "statusBar": {
+        "edge": "top",
+        "size": 20,
+        "layout": "classic",
+        "center": 10,
+        "start": 6
+       }
+      },
+      "90": {
+       "type": "landscape-primary",
+       "insets": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "smallViewportInset": 0
+      },
+      "180": {
+       "type": "portrait-secondary",
+       "insets": [
+        20,
+        0,
+        0,
+        0
+       ],
+       "smallViewportInset": 20,
+       "statusBar": {
+        "edge": "top",
+        "size": 20,
+        "layout": "classic",
+        "center": 10,
+        "start": 6
+       }
+      },
+      "270": {
+       "type": "landscape-secondary",
+       "insets": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "smallViewportInset": 0
+      }
+     }
+    }
+   }
+  }
+ ]
+}

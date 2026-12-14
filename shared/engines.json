@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "note": "WebKit engines PWASim can run a page on. Each iOS landmark maps to the last Playwright WebKit build that carries that Safari label (browsers.json of every Playwright release, checked 2026-12-14). Builds are WebKit trunk snapshots labelled with the Safari version they approximate, not Apple's release branches. `builds` lists the macOS builds that exist on the mirror for Apple silicon (checked with HEAD requests); Intel builds drop the -arm64 suffix and are checked at download time. Sources: docs/engines.md.",
+  "mirror": "https://cdn.playwright.dev/builds/webkit",
+  "engines": [
+    { "id": "system", "label": "System WebKit", "ios": null, "landmark": "The WebKit macOS ships (Safari's engine on this Mac). Always available." },
+    { "id": "ios-27.2", "label": "iOS 27.2", "ios": "27.2", "revision": 2405, "builds": ["mac-26-arm64", "mac-15-arm64"], "landmark": "Latest. 27.0 adds service-worker static routing and scroll anchoring; 27.1 adds Device Posture and Viewport Segments (behind flags)." },
+    { "id": "ios-26.4", "label": "iOS 26.4", "ios": "26.4", "revision": 2287, "builds": ["mac-15-arm64"], "landmark": "Last 26.x label. 26.2 adds the Navigation API." },
+    { "id": "ios-26.0", "label": "iOS 26.0", "ios": "26.0", "revision": 2248, "builds": ["mac-15-arm64", "mac-14-arm64"], "landmark": "Every site added to the Home Screen opens as a web app; SVG icons; anchor positioning; scroll-driven animations." },
+    { "id": "ios-18.5", "label": "iOS 18.5", "ios": "18.5", "revision": 2182, "builds": ["mac-15-arm64", "mac-14-arm64"], "landmark": "Last 18.x label. 18.4 adds Declarative Web Push and makes Screen Wake Lock work in home-screen web apps." },
+    { "id": "ios-18.0", "label": "iOS 18.0", "ios": "18.0", "revision": 2083, "builds": ["mac-15-arm64", "mac-14-arm64", "mac-13-arm64"], "landmark": "View Transitions (same-document)." },
+    { "id": "ios-17.4", "label": "iOS 17.4", "ios": "17.4", "revision": 2035, "builds": ["mac-14-arm64", "mac-13-arm64"], "landmark": "Last 17.x label. Disk-based storage quota, popover; 17.4 fixes svh/dvh and an eviction bug." },
+    { "id": "ios-16.4", "label": "iOS 16.4", "ios": "16.4", "revision": 1860, "builds": ["mac-13-arm64", "mac-12-arm64"], "landmark": "Web Push and Badging for home-screen web apps, manifest id, Screen Wake Lock." },
+    { "id": "ios-15.4", "label": "iOS 15.4", "ios": "15.4", "revision": 1668, "builds": ["mac-12-arm64"], "landmark": "Manifest icons, svh/lvh/dvh, :has(), <dialog>. No Web Push." }
+  ]
+}
