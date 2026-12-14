@@ -55,11 +55,13 @@ enum EngineBoot {
         let id = UserDefaults.standard.string(forKey: defaultsKey) ?? "system"
         guard id != "system", let spec = EngineCatalog.load().engines.first(where: { $0.id == id }),
               let rev = spec.revision, isInstalled(revision: rev) else { return }
-        exec(engineID: id, revision: rev)
+        // Keep the launch arguments (-device, -url, -selfTest …): they are read as defaults after the exec.
+        exec(engineID: id, revision: rev, arguments: Array(CommandLine.arguments.dropFirst()))
     }
 
     /// Replace this process with a fresh PWASim running on `revision` (nil = system WebKit).
-    static func exec(engineID: String, revision: Int?) -> Never {
+    /// A switch from the Engine menu passes no arguments, so launch options don't undo what the user changed since.
+    static func exec(engineID: String, revision: Int?, arguments: [String] = []) -> Never {
         if let revision {
             let dir = directory(revision: revision).path
             for k in ["DYLD_FRAMEWORK_PATH", "DYLD_LIBRARY_PATH", "__XPC_DYLD_FRAMEWORK_PATH", "__XPC_DYLD_LIBRARY_PATH"] { setenv(k, dir, 1) }
@@ -68,7 +70,7 @@ enum EngineBoot {
         }
         setenv(envKey, engineID, 1)
         let path = Bundle.main.executablePath ?? CommandLine.arguments[0]
-        var argv: [UnsafeMutablePointer<CChar>?] = [strdup(path), nil]
+        var argv: [UnsafeMutablePointer<CChar>?] = ([path] + arguments).map { strdup($0) } + [nil]
         execv(path, &argv)
         fatalError("execv failed: \(String(cString: strerror(errno)))")
     }

@@ -124,20 +124,38 @@ final class ScreenHostView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var outline: (size: CGSize, corners: Corners)?
+
     func setOutline(size: CGSize, corners: Corners) {
+        outline = (size, corners)
+        updateClip()
+    }
+
+    /// The path is built in view space (y down) and mapped into the layer's space with AppKit's own
+    /// view→layer conversion. Whether that space is flipped can come from this layer or from an
+    /// ancestor, and AppKit may change it after the view joins a window, so it is asked every time.
+    /// (Guessing from this layer's isGeometryFlipped alone turned the Duo's outer screen, whose
+    /// corners differ top to bottom in landscape, upside down.)
+    private func updateClip() {
+        guard let (size, corners) = outline else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         clip.frame = CGRect(origin: .zero, size: size)
-        // The view is flipped but its layer isn't necessarily: build the path in layer space.
-        let r = CGRect(origin: .zero, size: size)
-        var flip = CGAffineTransform(translationX: 0, y: size.height).scaledBy(x: 1, y: -1)
-        let path = ContinuousCorner.path(r, corners)
-        clip.path = (layer?.isGeometryFlipped ?? false) ? path : path.copy(using: &flip)
+        let top = convertToLayer(CGPoint(x: 0, y: 0)), bottom = convertToLayer(CGPoint(x: 0, y: size.height))
+        var map = bottom.y >= top.y ? CGAffineTransform.identity
+                                    : CGAffineTransform(translationX: 0, y: size.height).scaledBy(x: 1, y: -1)
+        clip.path = ContinuousCorner.path(CGRect(origin: .zero, size: size), corners).copy(using: &map)
         CATransaction.commit()
     }
 
     override func layout() {
         super.layout()
         if let m = layer?.mask { m.frame = layer?.bounds ?? .zero }
+        updateClip()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateClip()
     }
 }
 
@@ -312,6 +330,14 @@ final class OverlayView: HostedLayerView {
         let screen = Self.noAnim(CALayer())
         screen.frame = s
         screen.isGeometryFlipped = false
+        // Everything drawn on the screen (the opaque status bar strip above all) stays inside
+        // the panel's rounded outline, as the web view does; a strip along an edge would
+        // otherwise fill that edge's corners square.
+        let screenMask = Self.noAnim(CAShapeLayer())
+        screenMask.frame = CGRect(origin: .zero, size: s.size)
+        screenMask.path = ContinuousCorner.path(CGRect(origin: .zero, size: s.size), layout.screenCorners)
+        screenMask.fillColor = NSColor.black.cgColor
+        screen.mask = screenMask
         root.addSublayer(screen)
 
         // Opaque status bar background ("default" / "black" styles).

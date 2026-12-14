@@ -117,7 +117,8 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
     // MARK: persistence
 
     private func restore() {
-        folded = defaults.object(forKey: "folded") as? Bool ?? true
+        // bool(forKey:) also reads the launch argument `-folded NO` (a string in the argument domain).
+        folded = defaults.object(forKey: "folded") == nil ? true : defaults.bool(forKey: "folded")
         rotation = defaults.integer(forKey: "rotation")
         zoomMode = ZoomMode(rawValue: defaults.string(forKey: "zoomMode") ?? "") ?? .point
         customZoom = CGFloat(defaults.double(forKey: "customZoom")).clamped(0.15, 4, default: 1)
