@@ -9,7 +9,7 @@
  *   - iPhone-only gaps (no Fullscreen API, no orientation lock, no Vibration, no Background Sync);
  *   - notifications, push and badges delivered by PWASim (banners in the device, Dock badge);
  *   - geolocation from PWASim's Location menu.
- * Sources for each rule: pwasim/docs/research-ios-webkit-landmarks.md.
+ * Sources for each rule: docs/research-ios-webkit-landmarks.md.
  */
 (() => {
   'use strict';

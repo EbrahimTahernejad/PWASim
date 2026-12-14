@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build PWASim.app (release) into pwasim/build/. Usage: scripts/build-macos.sh [--run]
+# Build PWASim.app (release) into build/. Usage: scripts/build-macos.sh [--run]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/PWASim.app"
