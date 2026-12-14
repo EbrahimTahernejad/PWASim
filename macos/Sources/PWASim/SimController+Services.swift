@@ -102,6 +102,9 @@ extension SimController {
         case "badge":
             guard iosAtLeast("16.4") else { return }
             setBadge(m["count"] as? Int ?? 0)
+        case "overscroll":
+            let x = (m["x"] as? NSNumber)?.doubleValue ?? 0, y = (m["y"] as? NSNumber)?.doubleValue ?? 0
+            deviceView.screenHost.setOverscroll(CGPoint(x: x, y: y), background: NSColor(css: engine.facts.background) ?? .white)
         default: break
         }
     }

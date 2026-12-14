@@ -211,6 +211,7 @@ public sealed class MainWindow : Window
         _engine.Facts += _ => Dispatcher.UIThread.Post(RefreshChrome);
         _engine.Navigated += (url, title) => Dispatcher.UIThread.Post(() =>
         {
+            _view.Overscroll = default;
             if (!_url.IsFocused) _url.Text = url;
             if (url.StartsWith("http")) { _settings.Url = url; _settings.Remember(url); }
             UpdateTitle();
@@ -370,6 +371,7 @@ public sealed class MainWindow : Window
             ShowSafeAreas = _settings.ShowSafeAreas,
             CleanStatusBar = _settings.CleanStatusBar,
             AppName = AppName,
+            PageBackground = bg,
         };
     }
 
@@ -491,6 +493,12 @@ public sealed class MainWindow : Window
             case "badge":
                 if (IosAtLeast("16.4")) SetBadge(m.TryGetProperty("count", out var c) && c.TryGetInt32(out var n) ? n : 0);
                 break;
+            case "overscroll":
+            {
+                double D(string k) => m.TryGetProperty(k, out var e) && e.ValueKind == JsonValueKind.Number ? e.GetDouble() : 0;
+                _view.Overscroll = new Vector(D("x"), D("y"));
+                break;
+            }
         }
     }
 

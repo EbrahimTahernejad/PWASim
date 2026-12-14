@@ -20,7 +20,7 @@ Check every device posture against the catalogue (builds first if needed):
 scripts/selftest.py
 ```
 
-Finger scrolling (mouse drags, glide, long press) in a real WKWebView:
+Finger scrolling (mouse drags, glide, rubber band, long press) in a real WKWebView:
 
 ```bash
 xcrun swiftc -O scripts/touch-selftest.swift -o build/touch-selftest && build/touch-selftest shared/runtime/pwasim-runtime.js
@@ -44,7 +44,7 @@ The bundled test page is served at `http://localhost:47811/test/` (File › Open
 | Standalone | `display-mode: standalone` matches, `navigator.standalone === true`, iPhone UA and platform, touch events, `hover: none`/`pointer: coarse`, `apple-mobile-web-app-status-bar-style` (`default`, `black`, `black-translucent`), `theme-color`. |
 | Safe areas | Real per-posture `env(safe-area-inset-*)`, `svh`/`lvh`/`dvh`, and `documentElement.clientHeight` (the small viewport, as on iOS). |
 | Chrome | Status bar (live clock, signal, Wi-Fi, battery; Device › Clean Status Bar shows 9:41), Dynamic Island / notch / camera hole, home indicator or Home button, side buttons, rounded screen corners that clip the page. |
-| Scrolling | iOS scroll indicators: no layout width, a thin indicator over the content while scrolling or when the pointer nears the edge, draggable. Mouse drags scroll like a finger: the page pans instead of selecting text, glides on after release with UIScrollView's deceleration, and long press + drag selects. |
+| Scrolling | iOS scroll indicators: no layout width, a thin indicator over the content while scrolling or when the pointer nears the edge, draggable. Mouse drags scroll like a finger: the page pans instead of selecting text, glides on after release with UIScrollView's deceleration, rubber-bands at the ends with the curve measured on iPadOS, and long press + drag selects. |
 | Sizing | The device keeps its aspect ratio when you resize the window. Zoom presets: Physical Size ⌘1, Point Accurate ⌘2, Pixel Accurate ⌘3, Fit Screen ⌘4. Sharp at any Retina scale. |
 | Motion | Rotate ⌘← / ⌘→ and Unfold/Fold ⇧⌘F animate and fire `resize`, `orientationchange` and `screen.orientation` `change`. A device only turns to positions it really allows. |
 | Engines | Engine menu: System WebKit, or Playwright's WebKit builds for iOS 15.4, 16.4, 17.4, 18.0, 18.5, 26.0, 26.4, 27.2, downloaded on demand. iOS-version-gated APIs follow the chosen engine. See [docs/engines.md](docs/engines.md). |

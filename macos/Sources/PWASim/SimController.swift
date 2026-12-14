@@ -450,6 +450,7 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
     }
 
     private func didNavigate(_ url: URL?) {
+        deviceView.screenHost.setOverscroll(.zero, background: .black)   // a new page starts unstretched
         guard let url, url.scheme != "about" else { return }
         currentURL = url
         if urlField.currentEditor() == nil { urlField.stringValue = url.isFileURL ? url.path : url.absoluteString }

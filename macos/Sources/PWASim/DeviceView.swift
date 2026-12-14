@@ -153,6 +153,19 @@ final class ScreenHostView: NSView {
         updateClip()
     }
 
+    /// Rubber band: the whole page (fixed elements included, as on iOS) moves by `offset` points,
+    /// view space, y down; the gap shows `background`, the page's background colour.
+    /// A sublayer transform leaves the web view's frame alone, so mouse positions stay put.
+    func setOverscroll(_ offset: CGPoint, background: NSColor) {
+        guard let layer else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let flip: CGFloat = convertToLayer(CGPoint(x: 0, y: 1)).y >= convertToLayer(.zero).y ? 1 : -1
+        layer.sublayerTransform = offset == .zero ? CATransform3DIdentity
+            : CATransform3DMakeTranslation(offset.x, offset.y * flip, 0)
+        layer.backgroundColor = offset == .zero ? NSColor.black.cgColor : background.cgColor
+        CATransaction.commit()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateClip()

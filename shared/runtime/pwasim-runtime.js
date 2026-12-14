@@ -301,10 +301,13 @@
   // A mouse drag is a finger, so it scrolls the page instead of selecting text, and keeps
   // gliding after release with UIScrollView's deceleration. As on iOS:
   //   - text selection and drag-and-drop need a long press first;
-  //   - one scroller is chosen when the pan starts (the nearest that can move that way);
+  //   - one scroller is chosen when the pan starts: the nearest that can move that way (a
+  //     scroller at its edge hands the pan to its ancestors, as measured on iPadOS 27);
   //   - touch-action and a cancelled touchstart/touchmove stop the pan;
   //   - once the pan starts the page gets pointercancel, no more pointer/mouse events, no click;
-  //   - a press during a glide stops it and doesn't click.
+  //   - a press during a glide stops it and doesn't click;
+  //   - rubber band: past an edge the content follows the finger less and less, and springs
+  //     back on release; a glide that reaches an edge overshoots and comes back.
   if (S.touch) {
     // UILongPressGestureRecognizer defaults, read from UIKit: 0.5 s held within 10 pt is a long press.
     // A press that moves further than that first is a pan (UIScrollView's own threshold isn't public).
@@ -312,7 +315,16 @@
     const LONG_PRESS = 500;
     const DECEL = 0.998;      // velocity kept per ms: UIScrollView.DecelerationRate.normal, which WKWebView's scroll view uses (read from UIKit)
     const STOP = 0.01;        // pt/ms below which a glide ends
-    let g = null, glide = 0, glideAt = 0;   // glideAt: when the glide last moved
+    // Rubber band, measured on the iPadOS 27 Simulator from screen recordings of an overflow
+    // scroller (docs/webkit-apis.md has the data):
+    //  - stretch while dragging: f(x) = (1 - 1 / (x * RB_C / d + 1)) * d, x = finger distance past
+    //    the edge, d = the scroller's size on that axis (UIKit's own function; 19 points within 1 pt);
+    //  - release from a stretch: x0 * e^(-RETURN_K * t);
+    //  - a glide reaching the edge at speed v: v * t * e^(-BOUNCE_W * t) (critically damped).
+    const RB_C = 0.55;
+    const RETURN_K = 0.0093;  // per ms
+    const BOUNCE_W = 0.011;   // per ms
+    let g = null;
     const rootEl = () => document.scrollingElement || document.documentElement;
     const up = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
     const isEditable = (n) => !!(n && n.closest && n.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
@@ -327,12 +339,12 @@
       }
       return { x, y };
     }
+    const isRoot = (n) => n === rootEl();
+    const size = (n, ax) => (ax === 'y' ? (isRoot(n) ? innerHeight : n.clientHeight) : (isRoot(n) ? innerWidth : n.clientWidth));
     // Scroll range of n on an axis as [lo, hi] in scrollLeft/scrollTop units (RTL x runs negative).
     function range(n, ax) {
-      const root = n === rootEl();
-      const size = ax === 'y' ? (root ? innerHeight : n.clientHeight) : (root ? innerWidth : n.clientWidth);
-      const max = Math.max(0, (ax === 'y' ? n.scrollHeight : n.scrollWidth) - size);
-      if (!root) {
+      const max = Math.max(0, (ax === 'y' ? n.scrollHeight : n.scrollWidth) - size(n, ax));
+      if (!isRoot(n)) {
         const ov = getComputedStyle(n)[ax === 'y' ? 'overflowY' : 'overflowX'];
         if (!/auto|scroll|overlay/.test(ov)) return null;
       }
@@ -347,47 +359,141 @@
       const p = pos(n, ax);
       return delta > 0 ? p < r[1] - 0.5 : p > r[0] + 0.5;
     }
+    const behavior = (n, ax) => {
+      const cs = getComputedStyle(n);
+      return (ax === 'y' ? cs.overscrollBehaviorY : cs.overscrollBehaviorX) || 'auto';
+    };
+    // The page can be scrolled by a finger unless html or body hides its overflow.
+    const rootScrollable = (ax) => {
+      const k = ax === 'y' ? 'overflowY' : 'overflowX';
+      return ![document.documentElement, document.body].some((e) => e && /hidden|clip/.test(getComputedStyle(e)[k]));
+    };
+    // May n stretch on this axis? The page always may vertically (WKWebView's scroll view has
+    // alwaysBounceVertical, read from UIKit), otherwise only a scroller with room to scroll.
+    // `overscroll-behavior: none` turns it off (CSS Overscroll Behavior: no overscroll affordance).
+    function bounces(n, ax) {
+      if (behavior(isRoot(n) ? document.documentElement : n, ax) === 'none') return false;
+      if (isRoot(n)) return rootScrollable(ax) && (ax === 'y' || !!range(n, ax));
+      return !!range(n, ax);
+    }
     // Instant even under `scroll-behavior: smooth`; engines older than the 'instant' keyword
     // reject it, and there plain assignment is instant.
-    function moveBy(n, dx, dy) {
+    function scrollTo_(n, ax, v) {
       const opts = { behavior: 'instant' };
-      if (dx) opts.left = pos(n, 'x') + dx;
-      if (dy) opts.top = pos(n, 'y') + dy;
-      try { if (n === rootEl()) window.scrollTo(opts); else n.scrollTo(opts); }
-      catch (_) { if (dx) n.scrollLeft = opts.left; if (dy) n.scrollTop = opts.top; }
+      opts[ax === 'y' ? 'top' : 'left'] = v;
+      try { if (isRoot(n)) window.scrollTo(opts); else n.scrollTo(opts); }
+      catch (_) { if (ax === 'y') n.scrollTop = v; else n.scrollLeft = v; }
     }
     function pickScroller(target, dx, dy, axes) {
-      const ax = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x';
-      const order = ax === 'y' ? [['y', dy], ['x', dx]] : [['x', dx], ['y', dy]];
+      const dom = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x';
+      const order = dom === 'y' ? [['y', dy], ['x', dx]] : [['x', dx], ['y', dy]];
       for (const [a, d] of order) {
         if (!axes[a] || !d) continue;
-        for (let n = target; n && n.nodeType === 1; n = up(n)) if (canMove(n, a, d)) return n;
+        for (let n = target; n && n.nodeType === 1 && !isRoot(n); n = up(n)) {
+          if (canMove(n, a, d)) return n;
+          // overscroll-behavior contain/none: the pan stays in this scroller even at its edge.
+          if (range(n, a) && behavior(n, a) !== 'auto') return n;
+        }
         if (canMove(rootEl(), a, d)) return rootEl();
+      }
+      // Nothing can move that way: the outermost scroller that may stretch takes the pan.
+      for (const [a, d] of order) {
+        if (!axes[a] || !d) continue;
+        if (bounces(rootEl(), a)) return rootEl();
+        let outer = null;
+        for (let n = target; n && n.nodeType === 1 && !isRoot(n); n = up(n)) if (bounces(n, a)) outer = n;
+        if (outer) return outer;
       }
       return null;
     }
-    // True only for a glide that is really moving: when frames are throttled (hidden window,
-    // background tab) a pending frame is not a glide the user can see, and a press must act normally.
-    const stopGlide = () => {
-      if (!glide) return false;
-      cancelAnimationFrame(glide); glide = 0;
-      return performance.now() - glideAt < 100;
-    };
-    function startGlide(n, vx, vy) {
-      let last = performance.now();
-      glideAt = last;
-      const step = (now) => {
-        const dt = Math.min(50, now - last); last = now;
-        const k = Math.pow(DECEL, dt);
-        vx *= k; vy *= k;
-        const bx = pos(n, 'x'), by = pos(n, 'y');
-        moveBy(n, -vx * dt, -vy * dt);
-        const stuck = pos(n, 'x') === bx && pos(n, 'y') === by;
-        glideAt = now;
-        glide = Math.hypot(vx, vy) < STOP || stuck ? 0 : requestAnimationFrame(step);
-      };
-      glide = requestAnimationFrame(step);
+
+    // -------- stretch state of one scroller, shown by moving its content
+    const rubber = (x, d) => Math.sign(x) * (1 - 1 / (Math.abs(x) * RB_C / d + 1)) * d;
+    const rubberSlope = (x, d) => RB_C / Math.pow(Math.abs(x) * RB_C / d + 1, 2);
+    let shown = null;   // { n, x, y, saved }: the scroller whose content is moved, and by how much
+    function show(n, vx, vy) {
+      // vx/vy: stretch in scroll units (negative = past the start). Content moves the other way.
+      const tx = -vx, ty = -vy;
+      if (shown && shown.n !== n) show(shown.n, 0, 0);
+      if (!shown) {
+        if (!tx && !ty) return;
+        shown = { n, x: 0, y: 0, saved: null };
+      }
+      if (Math.abs(shown.x - tx) < 0.05 && Math.abs(shown.y - ty) < 0.05 && (tx || ty)) return;
+      shown.x = tx; shown.y = ty;
+      if (isRoot(n)) {
+        // The whole page moves, fixed elements too (as measured): the host shifts the web view.
+        host({ type: 'overscroll', x: Math.round(tx * 100) / 100, y: Math.round(ty * 100) / 100 });
+      } else {
+        // An inner scroller: its children move, inside its own box and background.
+        if (!shown.saved) shown.saved = new Map();
+        for (const c of n.children) {
+          if (!shown.saved.has(c)) shown.saved.set(c, c.style.translate);
+          c.style.translate = tx || ty ? `${tx}px ${ty}px` : shown.saved.get(c);
+        }
+      }
+      if (!tx && !ty) shown = null;
     }
+    addEventListener('pagehide', () => { if (shown) show(shown.n, 0, 0); });
+
+    // -------- animation after release: per axis a glide, or a spring back from a stretch
+    let anim = 0, animAt = 0, motion = null;   // motion: { n, x: axisState, y: axisState }
+    // axisState: { mode: 'glide', v } (v: scroll units per ms) | { mode: 'spring', x0, v0, t } | null
+    function stretchOf(m, ax) { const a = m[ax]; return a && a.mode === 'spring' ? a.cur || 0 : 0; }
+    function frame(now) {
+      const m = motion;
+      if (!m) { anim = 0; return; }
+      // A frame's timestamp is when the frame began, which can be before the release that
+      // started this motion: such a frame moves nothing.
+      const dt = Math.max(0, Math.min(50, now - m.last)); m.last = Math.max(m.last, now); animAt = performance.now();
+      if (!dt) { anim = requestAnimationFrame(frame); return; }
+      let alive = false;
+      for (const ax of ['x', 'y']) {
+        const a = m[ax];
+        if (!a) continue;
+        if (a.mode === 'glide') {
+          a.v *= Math.pow(DECEL, dt);
+          const r = range(m.n, ax) || [0, 0];
+          const before = pos(m.n, ax), want = before + a.v * dt;
+          const to = Math.min(r[1], Math.max(r[0], want));
+          scrollTo_(m.n, ax, to);
+          if (want !== to && bounces(m.n, ax)) {
+            m[ax] = { mode: 'spring', x0: 0, v0: a.v, t: 0, cur: 0 };   // reached the edge still moving
+            alive = true;
+          } else if (Math.abs(a.v) < STOP || want !== to || pos(m.n, ax) === before) {
+            m[ax] = null;
+          } else alive = true;
+        } else {
+          a.t += dt;
+          a.cur = a.x0 * Math.exp(-RETURN_K * a.t) + a.v0 * a.t * Math.exp(-BOUNCE_W * a.t);
+          if (a.t > 30 && Math.abs(a.cur) < 0.3) { a.cur = 0; m[ax] = null; } else alive = true;
+        }
+      }
+      show(m.n, stretchOf(m, 'x'), stretchOf(m, 'y'));
+      if (alive) anim = requestAnimationFrame(frame);
+      else { anim = 0; motion = null; }
+    }
+    function animate(n, x, y) {
+      if (!x && !y) return;
+      motion = { n, x, y, last: performance.now() };
+      animAt = motion.last;
+      if (!anim) anim = requestAnimationFrame(frame);
+    }
+    // Stops what is moving. A stretch left behind springs back unless `keep` (a finger caught it).
+    // Returns true only if something was really moving: when frames are throttled (hidden
+    // window, background tab) a pending frame is nothing the user can see.
+    function stopMotion(keep) {
+      if (!anim) return false;
+      cancelAnimationFrame(anim); anim = 0;
+      const m = motion; motion = null;
+      const seen = performance.now() - animAt < 100;
+      if (m && !keep) {
+        const sx = stretchOf(m, 'x'), sy = stretchOf(m, 'y');
+        if (sx || sy) animate(m.n, sx ? { mode: 'spring', x0: sx, v0: 0, t: 0, cur: sx } : null, sy ? { mode: 'spring', x0: sy, v0: 0, t: 0, cur: sy } : null);
+      }
+      return seen ? m || true : false;
+    }
+
     // Held still for LONG_PRESS before moving: the press selects or drags instead of panning.
     // Measured from the press rather than set by a timer, which a throttled page can run late.
     const isLong = (st) => !st.pan && performance.now() - st.t0 >= LONG_PRESS;
@@ -412,14 +518,32 @@
       setTimeout(() => window.removeEventListener('click', stop, true), 400);
     };
 
+    // One axis of a pan by `delta` scroll units. Past an edge the finger distance is kept in
+    // p.over and shown through the rubber-band curve; coming back, it is used up first.
+    function panAxis(p, ax, delta) {
+      const n = p.n;
+      let o = p.over[ax];
+      if (o) {
+        const was = o; o += delta;
+        if ((was < 0 && o > 0) || (was > 0 && o < 0)) { delta = o; o = 0; } else delta = 0;
+      }
+      if (delta) {
+        const r = range(n, ax) || [0, 0];
+        const want = pos(n, ax) + delta, to = Math.min(r[1], Math.max(r[0], want));
+        if (to !== pos(n, ax)) scrollTo_(n, ax, to);
+        if (want !== to && p.bounce[ax]) o = want - to;
+      }
+      p.over[ax] = o;
+    }
+
     window.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse' || e.button !== 0 || !e.isTrusted) return;
       const target = e.composedPath()[0] || e.target;
-      const stopped = stopGlide();
-      if (stopped) {
-        // A press during a glide only stops it.
+      const caught = stopMotion(true);
+      if (caught) {
+        // A press during a glide or bounce only stops it; a stretch it held springs back on release.
         e.preventDefault(); e.stopImmediatePropagation(); swallowClick();
-        g = { stopper: true };
+        g = { stopper: true, caught: caught === true ? null : caught };
         return;
       }
       if (isEditable(target) && target === document.activeElement) { g = null; return; }
@@ -437,14 +561,19 @@
         const axes = allowedAxes(g.target);
         const n = (axes.x || axes.y) && pickScroller(g.target, axes.x ? dx : 0, axes.y ? dy : 0, axes);
         if (!n) { g = null; return; }
-        g.pan = { n, axes };
+        g.pan = { n, axes, over: { x: 0, y: 0 }, bounce: { x: axes.x && bounces(n, 'x'), y: axes.y && bounces(n, 'y') } };
+        // Content follows from here: the movement that made this a pan is not applied, as
+        // measured on iPadOS (a first 17.9 pt step moved nothing; later steps moved in full).
+        g.x = e.clientX; g.y = e.clientY;
         getSelection && getSelection().removeAllRanges();
         try {
           g.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true }));
         } catch (_) {}
       }
-      const { n, axes } = g.pan;
-      moveBy(n, axes.x ? g.x - e.clientX : 0, axes.y ? g.y - e.clientY : 0);
+      const p = g.pan;
+      if (p.axes.x) panAxis(p, 'x', g.x - e.clientX);
+      if (p.axes.y) panAxis(p, 'y', g.y - e.clientY);
+      show(p.n, rubber(p.over.x, size(p.n, 'x')), rubber(p.over.y, size(p.n, 'y')));
       g.x = e.clientX; g.y = e.clientY;
       // Event times, not handler times: WebKit hands moves over once per frame, so handlers run late.
       g.samples.push([e.timeStamp, e.clientX, e.clientY]);
@@ -455,19 +584,40 @@
     const release = (e) => {
       if (!g || !e.isTrusted) return;
       const ended = g; g = null;
-      if (ended.stopper) { e.stopImmediatePropagation(); return; }
+      if (ended.stopper) {
+        e.stopImmediatePropagation();
+        const m = ended.caught;
+        if (m) {
+          const sx = stretchOf(m, 'x'), sy = stretchOf(m, 'y');
+          animate(m.n, sx ? { mode: 'spring', x0: sx, v0: 0, t: 0, cur: sx } : null, sy ? { mode: 'spring', x0: sy, v0: 0, t: 0, cur: sy } : null);
+        }
+        return;
+      }
       if (!ended.pan) return;
       e.stopImmediatePropagation();
       swallowClick();
-      if (e.type !== 'pointerup') return;
+      const p = ended.pan;
       // Velocity over the last 100 ms up to the release itself, so a finger that stopped before
       // letting go has (nearly) none and doesn't glide.
-      const s = ended.samples.concat([[e.timeStamp, e.clientX, e.clientY]]);
-      while (s.length > 2 && e.timeStamp - s[0][0] > 100) s.shift();
-      const [t0, x0, y0] = s[0], [t1, x1, y1] = s[s.length - 1];
-      const dt = Math.max(1, t1 - t0);
-      const vx = ended.pan.axes.x ? (x1 - x0) / dt : 0, vy = ended.pan.axes.y ? (y1 - y0) / dt : 0;
-      if (Math.hypot(vx, vy) > STOP * 10) startGlide(ended.pan.n, vx, vy);
+      let vx = 0, vy = 0;
+      if (e.type === 'pointerup') {
+        const s = ended.samples.concat([[e.timeStamp, e.clientX, e.clientY]]);
+        while (s.length > 2 && e.timeStamp - s[0][0] > 100) s.shift();
+        const [t0, x0, y0] = s[0], [t1, x1, y1] = s[s.length - 1];
+        const dt = Math.max(1, t1 - t0);
+        vx = p.axes.x ? -(x1 - x0) / dt : 0; vy = p.axes.y ? -(y1 - y0) / dt : 0;   // scroll units per ms
+      }
+      const axis = (ax, v) => {
+        const o = p.over[ax];
+        if (o) {
+          // Springs back; a finger still moving outward carries on a little first.
+          const cur = rubber(o, size(p.n, ax));
+          const out = Math.sign(v) === Math.sign(o) ? v * rubberSlope(o, size(p.n, ax)) : 0;
+          return { mode: 'spring', x0: cur, v0: out, t: 0, cur };
+        }
+        return Math.abs(v) > STOP * 10 ? { mode: 'glide', v } : null;
+      };
+      animate(p.n, axis('x', vx), axis('y', vy));
     };
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
@@ -479,7 +629,7 @@
     for (const n of ['mousemove', 'mouseup']) {
       window.addEventListener(n, (e) => { if (g && (g.pan || g.stopper)) e.stopImmediatePropagation(); }, true);
     }
-    window.addEventListener('wheel', stopGlide, { capture: true, passive: true });
+    window.addEventListener('wheel', () => stopMotion(false), { capture: true, passive: true });
   }
 
   // ---------------------------------------------------------------- page facts for the host

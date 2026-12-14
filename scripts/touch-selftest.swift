@@ -28,12 +28,25 @@ let page = """
 <script>const st={clicks:0,pc:0};btn.onclick=()=>st.clicks++;addEventListener('pointercancel',()=>st.pc++);</script>
 """
 
+/// Records the runtime's `overscroll` messages, as PWASim's host receives them.
+final class HostRecorder: NSObject, WKScriptMessageHandler {
+    var last = CGPoint.zero, maxY: CGFloat = 0, minY: CGFloat = 0, count = 0
+    func reset() { last = .zero; maxY = 0; minY = 0; count = 0 }
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let b = message.body as? [String: Any], b["type"] as? String == "overscroll" else { return }
+        let x = (b["x"] as? NSNumber)?.doubleValue ?? 0, y = (b["y"] as? NSNumber)?.doubleValue ?? 0
+        last = CGPoint(x: x, y: y); maxY = max(maxY, y); minY = min(minY, y); count += 1
+    }
+}
+let recorder = HostRecorder()
+
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 let win = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: W, height: H), styleMask: [.borderless], backing: .buffered, defer: false)
 win.ignoresMouseEvents = true
 let cfg = WKWebViewConfiguration()
 cfg.userContentController.addUserScript(WKUserScript(source: "window.__pwasimInitial={touch:true};\n" + runtime, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+cfg.userContentController.add(recorder, name: "pwasim")
 let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: W, height: H), configuration: cfg)
 win.contentView = wv
 let occlusion = Selector(("_setWindowOcclusionDetectionEnabled:"))
@@ -71,8 +84,9 @@ func drag(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat, steps: Int
 }
 func reset() {
     wait(3)   // let any glide end
-    _ = js("scrollTo(0,0);inner.scrollTop=0;getSelection().removeAllRanges();st.clicks=0;st.pc=0;1")
+    _ = js("scrollTo(0,0);inner.scrollTop=0;getSelection().removeAllRanges();st.clicks=0;st.pc=0;document.documentElement.style.overscrollBehavior='';1")
     wait(0.3)
+    recorder.reset()
 }
 var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String) {
@@ -96,19 +110,19 @@ let btnY = CGFloat(num("btn.getBoundingClientRect().top+10"))
 // 1. A flick scrolls with the finger, then keeps gliding and slows down.
 drag(150, rowsY + 300, 150, rowsY); wait(0.03)
 let y1a = num("scrollY"); wait(0.2); let y1b = num("scrollY"); wait(2); let y1c = num("scrollY")
-check("flick scrolls and glides", y1a >= 280 && y1b > y1a + 20 && y1c > y1b, "at release \(Int(y1a)), +200 ms \(Int(y1b)), settled \(Int(y1c))")
+check("flick scrolls and glides", y1a >= 250 && y1b > y1a + 20 && y1c > y1b, "at release \(Int(y1a)), +200 ms \(Int(y1b)), settled \(Int(y1c))")
 check("a pan sends pointercancel", num("st.pc") >= 1, "pointercancel \(Int(num("st.pc")))")
 reset()
 
 // 2. Held still before release: scrolls, no glide.
 drag(150, rowsY + 300, 150, rowsY + 100, pause: 0.3); wait(0.03)
 let y2a = num("scrollY"); wait(1); let y2b = num("scrollY")
-check("drag, hold, release: no glide", abs(y2a - 200) <= 2 && y2b == y2a, "at release \(Int(y2a)), 1 s later \(Int(y2b))")
+check("drag, hold, release: no glide", abs(y2a - 180) <= 2 && y2b == y2a, "at release \(Int(y2a)), 1 s later \(Int(y2b))")
 reset()
 
 // 3. Inside a scrollable box the box scrolls, the page doesn't.
 drag(150, innerY + 100, 150, innerY - 50, ms: 30, pause: 0.2); wait(0.1)
-check("inner scroller takes the pan", num("inner.scrollTop") >= 140 && num("scrollY") == 0, "inner \(Int(num("inner.scrollTop"))), page \(Int(num("scrollY")))")
+check("inner scroller takes the pan", num("inner.scrollTop") >= 120 && num("scrollY") == 0, "inner \(Int(num("inner.scrollTop"))), page \(Int(num("scrollY")))")
 reset()
 
 // 4. touch-action: none blocks the pan.
@@ -132,6 +146,52 @@ drag(150, rowsY + 300, 150, rowsY); wait(0.2)
 ev(.leftMouseDown, 40, btnY); wait(0.05); ev(.leftMouseUp, 40, btnY)
 let y7a = num("scrollY"); wait(0.5); let y7b = num("scrollY")
 check("press during a glide stops it, no click", y7b == y7a && num("st.clicks") == 0, "\(Int(y7a)) → \(Int(y7b)), clicks \(Int(num("st.clicks")))")
+
+reset()
+
+// Rubber band. The stretch follows UIKit's curve, measured on iPadOS 27:
+// f(x) = (1 - 1/(x * 0.55 / d + 1)) * d, x = finger distance past the edge, d = scroller size.
+func rubber(_ x: Double, _ d: Double) -> Double { (1 - 1 / (x * 0.55 / d + 1)) * d }
+
+// 8. Pulling the page down at its top: the host is told to move the page; it springs back.
+//    Ten 30 pt steps; the first one starts the pan and isn't applied, so the finger is 270 pt past.
+drag(150, rowsY, 150, rowsY + 300, steps: 10, ms: 30, pause: 0.4)
+let held = recorder.maxY, want8 = rubber(270, Double(H))
+wait(1.5)
+check("page stretches by UIKit's curve", abs(held - want8) < 1.5, "held \(String(format: "%.1f", held)) pt, curve \(String(format: "%.1f", want8)) pt")
+check("page springs back", recorder.last == .zero && num("scrollY") == 0, "last \(recorder.last.y), page \(Int(num("scrollY")))")
+reset()
+
+// 9. Pulling down on an inner scroller when it and the page are both at their tops: nothing can
+//    move, so the outermost that may stretch takes it, the page. With the page's overflow hidden,
+//    the inner scroller stretches itself (its children move) and springs back.
+_ = js("scrollTo(0, 0); 1")
+drag(150, innerY - 60, 150, innerY + 90, steps: 5, ms: 30, pause: 0.3)
+let innerShift = num("parseFloat((inner.firstElementChild.style.translate || '0 0').split(' ')[1]) || 0")
+wait(1.5)
+check("pull at the very top goes to the page (outermost)", recorder.maxY > 10 && innerShift == 0, "page \(Int(recorder.maxY)) pt, inner \(innerShift)")
+reset()
+_ = js("document.documentElement.style.overflow='hidden';1"); wait(0.2)
+drag(150, innerY - 60, 150, innerY + 90, steps: 5, ms: 30, pause: 0.3)
+let innerHeld = num("parseFloat((inner.firstElementChild.style.translate || '0 0').split(' ')[1]) || 0")
+let want9 = rubber(120, num("inner.clientHeight"))
+wait(1.5)
+let innerAfter = js("inner.firstElementChild.style.translate") as? String ?? "?"
+check("page can't scroll: the inner scroller stretches", abs(innerHeld - want9) < 1.5 && recorder.maxY == 0, "held \(String(format: "%.1f", innerHeld)), curve \(String(format: "%.1f", want9)), page \(recorder.maxY)")
+check("inner springs back", innerAfter.isEmpty, "translate '\(innerAfter)'")
+_ = js("document.documentElement.style.overflow='';1")
+reset()
+
+// 10. A flick toward the top that reaches it still moving overshoots, then comes back.
+_ = js("scrollTo(0, 400); 1"); wait(0.3)
+drag(150, 200, 150, 500, steps: 6, ms: 16); wait(2.5)
+check("glide into the edge overshoots and returns", recorder.maxY > 5 && recorder.last == .zero && num("scrollY") == 0, "peak \(String(format: "%.1f", recorder.maxY)) pt, page \(Int(num("scrollY")))")
+reset()
+
+// 11. overscroll-behavior: none on the page: no stretch.
+_ = js("document.documentElement.style.overscrollBehavior='none';1")
+drag(150, rowsY, 150, rowsY + 200, steps: 8, ms: 30, pause: 0.2); wait(0.5)
+check("overscroll-behavior: none stops the stretch", recorder.count == 0, "\(recorder.count) messages")
 
 print(failures == 0 ? "all touch cases pass" : "\(failures) touch case(s) failed")
 exit(failures == 0 ? 0 : 1)

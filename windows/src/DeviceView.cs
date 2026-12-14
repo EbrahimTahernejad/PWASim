@@ -14,6 +14,9 @@ public sealed class DeviceView : Control
     public DeviceLayout? Layout { get; private set; }
     public ChromeStyle Chrome { get; private set; } = new();
     public Bitmap? Frame { get; private set; }
+    Vector _overscroll;
+    /// The page's rubber-band offset in points, from the runtime's `overscroll` message.
+    public Vector Overscroll { get => _overscroll; set { if (value == _overscroll) return; _overscroll = value; InvalidateVisual(); } }
     public Banner? Banner { get; set; }
     /// Device points per window DIP; null fits the device into the view.
     public double? Zoom { get; set; }
@@ -116,7 +119,7 @@ public sealed class DeviceView : Control
         if (Layout == null) return;
         using (dc.PushTransform(BodyToView()))
         {
-            DeviceRenderer.Draw(dc, Layout, Chrome, MatchingFrame(), DateTime.Now, Banner);
+            DeviceRenderer.Draw(dc, Layout, Chrome, MatchingFrame(), DateTime.Now, Banner, Overscroll);
         }
         if (Banner != null && DateTime.Now > Banner.Until) { Banner = null; InvalidateVisual(); }
     }

@@ -22,13 +22,23 @@ The web view's frame is always the device's exact size in points. Zoom scales it
 - `navigator.platform`/`maxTouchPoints`, `hover`/`pointer` media queries, touch events from the mouse.
 - **Finger scrolling.** A mouse drag is a finger, so it scrolls instead of selecting text:
   - The pan starts after 10 pt of movement.
-  - The nearest element that can scroll that way takes it; `touch-action` and a cancelled `touchstart`/`touchmove` stop it.
+  - The nearest element that can scroll that way takes it; a scroller at its end hands the pan to its ancestors. `touch-action` and a cancelled `touchstart`/`touchmove` stop it.
+  - The movement that made it a pan (the first 10 pt) doesn't scroll; content follows the finger from there. On iPadOS 27 a first 17.9 pt step moved nothing and later steps moved in full.
   - Once it starts, the page gets `pointercancel` and no more pointer or mouse events, and no click.
   - On release the scroll glides on, losing speed at `UIScrollView.DecelerationRate.normal` (0.998 per ms, which WKWebView's scroll view uses). Velocity is measured over the last 100 ms up to the release, so a finger that stopped first doesn't glide.
   - A press during a glide only stops it.
   - Held still for 0.5 s before moving, a press selects text or drags instead (`UILongPressGestureRecognizer` defaults: 0.5 s, 10 pt).
   - The constants were read from UIKit in a Mac Catalyst build; UIScrollView's own pan threshold isn't public, so the long-press 10 pt is used.
-  - There is no rubber band at the ends.
+  - **Rubber band.** Past an end the content follows the finger less and less, and springs back on release; a glide that reaches an end overshoots and comes back. The model was measured on the iPadOS 27 Simulator (Safari, frames tracked in `simctl io recordVideo` recordings):
+    - Stretch while dragging: `(1 − 1/(x·0.55/d + 1))·d`, where x is the finger's distance past the end and d is the scroller's size on that axis. This is the shape of UIKit's `_rubberBandOffsetForOffset:maxOffset:minOffset:range:outside:`; c = 0.55 and d = the 800 pt box fit 19 held positions within 1 pt each. (A Catalyst build's coefficient, 0.075, is the Mac one, so it isn't used.)
+    - Release from a held stretch: `x₀·e^(−9.3·t)` (t in seconds). It starts fast, so a critically damped spring doesn't fit.
+    - A glide reaching the end at speed v: `v·t·e^(−11·t)`, a critically damped spring (ζ = 1.00 fit). A 4400 pt/s glide peaked at 144 pt, 84 ms after the end.
+    - Released while still moving outward, the two add up.
+    - Who stretches: the scroller the pan picked. If nothing can move that way, the outermost scroller that may stretch: the page (vertically always, as WKWebView's `alwaysBounceVertical`; horizontally only when it scrolls) unless `html` or `body` hides its overflow, else the outermost inner scroller with room. On iPadOS 27 a pull down on an inner box at its top, with the page scrolled, scrolled the page; with the page's overflow hidden, the box itself bounced.
+    - The page stretches as a whole, fixed elements included: a fixed box stayed exactly 298 pt below the page top during the pull. The host moves the whole web view (macOS: a layer transform on the screen host; Windows: the frame drawn shifted), and the gap shows the page background (body yellow, not the html blue, in the test page), the same colour PWASim already reads for the home indicator.
+    - An inner scroller stretches by moving its children (`translate`), inside its own box.
+    - `overscroll-behavior` (from the CSS spec, not measured): `none` gives no stretch; `contain` and `none` keep the pan in that scroller at its end.
+    - A press during the spring-back stops it, like a glide; the stretch it held springs back on release.
   - `scripts/touch-selftest.swift` checks all of this in a real WKWebView with real mouse events, and CI runs it.
 
 `pwasim-apis.js` (gated by the engine's iOS version):

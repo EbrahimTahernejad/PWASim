@@ -18,6 +18,7 @@ public sealed record ChromeStyle
     public bool ShowSafeAreas { get; init; }
     public bool CleanStatusBar { get; init; }           // 9:41, full bars, full battery
     public string AppName { get; init; } = "";          // shown in the iPad status bar
+    public Color PageBackground { get; init; } = Colors.White;  // shows where the page is pulled past its edge
 }
 
 public static class ContinuousCorner
@@ -94,7 +95,9 @@ public static class DeviceRenderer
     static Color WithAlpha(Color c, double a) => Color.FromArgb((byte)Math.Round(a * 255), c.R, c.G, c.B);
 
     /// Draws the whole device: body, screen content (`frame`, already at the screen's size), and overlay.
-    public static void Draw(DrawingContext dc, DeviceLayout l, ChromeStyle st, IImage? frame, DateTime now, Banner? banner = null)
+    /// `overscroll`: how far the page is pulled past its edge (rubber band), in points; the whole page
+    /// moves, fixed elements included, as on iOS, and the gap shows the page background.
+    public static void Draw(DrawingContext dc, DeviceLayout l, ChromeStyle st, IImage? frame, DateTime now, Banner? banner = null, Vector overscroll = default)
     {
         var body = new Rect(l.BodySize);
         var frameColor = ParseCss(l.Device.FrameColor, Colors.DimGray);
@@ -171,7 +174,19 @@ public static class DeviceRenderer
         using (dc.PushGeometryClip(ContinuousCorner.Path(screenLocal, l.ScreenCorners)))
         {
             dc.FillRectangle(Brushes.Black, screenLocal);
-            if (frame != null) dc.DrawImage(frame, new Rect(frame.Size), ContentRect(l, st));
+            if (frame != null)
+            {
+                var cr = ContentRect(l, st);
+                if (overscroll == default) dc.DrawImage(frame, new Rect(frame.Size), cr);
+                else
+                {
+                    using (dc.PushClip(cr))
+                    {
+                        dc.FillRectangle(new SolidColorBrush(st.PageBackground), cr);
+                        dc.DrawImage(frame, new Rect(frame.Size), cr.Translate(overscroll));
+                    }
+                }
+            }
             DrawOverlay(dc, l, st, now, banner);
         }
 
