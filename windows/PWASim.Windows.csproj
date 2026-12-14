@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- PWASim for Windows: Avalonia (native window, Skia) + Playwright's WebKit build.
+       Cross-platform on purpose, so it also builds and runs on macOS and Linux for development.
+       Versions: docs/libs/windows.md. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PWASim</AssemblyName>
+    <RootNamespace>PWASim</RootNamespace>
+    <Version>0.1.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Microsoft.Playwright" Version="1.66.0" />
+  </ItemGroup>
+
+  <!-- Shared with the macOS app: device data, engines, injected runtime, test page. -->
+  <ItemGroup>
+    <Content Include="..\shared\devices.json;..\shared\engines.json;..\shared\runtime\pwasim-runtime.js;..\shared\runtime\pwasim-apis.js"
+             LinkBase="Resources" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\testpage\**\*" LinkBase="Resources\testpage" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

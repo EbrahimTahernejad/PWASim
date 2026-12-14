@@ -1,32 +1,73 @@
-# Windows build: decision and plan
+# PWASim for Windows
 
-Status: **decided, not built.** The macOS app is the reference implementation.
+Status: **written, built and checked in CI only.** The source is in `windows/`. It has not been run on a Windows machine yet: the GitHub Actions `windows` workflow builds it and runs `scripts/selftest.py` against every device. The macOS app is still the reference implementation; where the two differ, the macOS one is right.
 
-## Decision
+## Stack
 
-Use **Playwright's WebKit build for Windows** (`webkit-win64.zip`, revision r2405, 66 MB, Windows 11 x64; listed in Playwright's `browsers.json` and checked on the CDN on 2026-12-14). It's real WebKit, which keeps the "WebKit, not Chromium" rule; WebView2 (Chromium) was rejected for that reason.
+| Piece | Choice | Why |
+|---|---|---|
+| Language, runtime | C# on .NET 10 (LTS) | One self-contained `.exe`; P-256 ECDH, HKDF and AES-GCM are built in, so Web Push decryption ports without a crypto library. |
+| Window and drawing | [Avalonia](https://avaloniaui.net) 12.2.1 (Skia) | Native window on Windows, and it also runs on macOS and Linux, so the Windows build can be developed and checked away from Windows. The device chrome is drawn in code (`StreamGeometry`, `DrawingContext`), with no XAML. |
+| Engine | Playwright's WebKit build for Windows (r2405, reported as Safari 27.2), driven by [Microsoft.Playwright](https://playwright.dev/dotnet/) 1.66.0 | Real WebKit, which keeps the "WebKit, not Chromium" rule. WebView2 (Chromium) was rejected for that reason. |
 
-Run it **headless with screencast and input forwarding**, through the Playwright protocol the build already speaks (the `Playwright.app`/`pw_run` launcher on macOS, `Playwright.exe` on Windows):
+Versions and sources: [libs/windows.md](libs/windows.md).
 
-- The page renders off-screen at the device's exact CSS size and device scale factor. Playwright's `deviceScaleFactor`, `isMobile` and `hasTouch` give real DPR and touch.
-- Frames are streamed into the PWASim window at device pixels and composited with the same device chrome.
-- Mouse, wheel and key input go back to the page as touch, wheel and keyboard events.
-- The page gets the same `shared/runtime/*.js`, injected with `addInitScript`, so standalone mode, safe areas (`env()` rewriting), orientation and the iOS API surface behave as on macOS.
-- The device data (`shared/devices.json`) and engine list (`shared/engines.json`, which gets `win64` builds) are shared too.
+## How it works
 
-**Alternative kept in reserve:** embed WebKit directly in an HWND through WebKit's Windows port (`WKViewCreate` from WebKit2's C API). It gives lower latency, but it means building against WebKit's Windows SDK, which Playwright doesn't ship.
+- **Rendering:** the page runs headless in a persistent Playwright context.
+  - The viewport is the device screen in CSS points, and `deviceScaleFactor` is the device scale, so `devicePixelRatio` and layout match the device.
+  - `page.Screencast` streams JPEG frames at device pixels.
+  - `DeviceView` draws them inside the device chrome, clipped to the screen's continuous corners, at the window's real pixel density.
+- **Device data:** `shared/devices.json` is shared with the macOS app.
+  - `windows/src/Catalog.cs` ports `DeviceCatalog.swift`.
+  - `windows/src/Chrome.cs` ports the chrome renderer from `DeviceView.swift`: body, band, buttons, status bar layouts, cut-outs, home indicator, Home button, iPad grabber, crease and notification banner.
+- **Runtime:** the same `shared/runtime/*.js`, added with `AddInitScriptAsync` before any page script.
+  - `window.webkit.messageHandlers.pwasim`, `pwasimAsk` and `pwasimFetch` are recreated over one Playwright binding (`__pwasimHost`).
+  - The JavaScript therefore runs unchanged.
+- **Standalone shims:** this WebKit has no iOS standalone hooks, so the host turns on two opt-in runtime shims (`shims: {displayMode, svh}`).
+  - `(display-mode: standalone)` is rewritten to true in `@media` rules and `matchMedia()`, and other display modes to false.
+  - `svh`/`svb` lengths are rewritten to `calc(n * (1vh - var(--pwasim-svi) / 100))`.
+  - The macOS host needs neither, because WebKit SPI provides both.
+- **Rotation and fold:** `SetViewportSizeAsync`, then `__pwasim.update(state)` fires `resize`, `orientationchange` and `screen.orientation` `change`.
+  - Changing device restarts the browser context, because the scale and the user agent are fixed per context.
+- **Input:**
+  - Mouse goes to the page through `page.Mouse`. The runtime turns it into touch events, as on macOS.
+  - The wheel scrolls through `Mouse.WheelAsync`.
+  - Text goes in through `Keyboard.InsertTextAsync`; Backspace, Enter, the arrow keys and editing shortcuts are pressed as keys.
+- **Services:** `windows/src/PushService.cs` ports `PushService`.
+  - It listens on `127.0.0.1:47811`: the test page at `/test/`, and a Web Push endpoint per subscription that decrypts RFC 8291 `aes128gcm` payloads.
+  - Permission prompts use the iOS wording.
+  - Notifications show as an in-device banner, and Declarative Web Push works on iOS 18.4+.
+  - The badge goes in the window title.
+  - Geolocation comes from Device › Location.
 
-## Limits on Windows
+## Run and build
 
-- Only one engine version exists for Windows (Playwright publishes `win64` for current revisions only), so older iOS versions can't be emulated by engine there. The runtime's iOS-version gating still applies.
-- No native `display-mode: standalone` or `navigator.standalone` hooks: both come from the runtime (`matchMedia` override and `navigator.standalone`), which is how the macOS app also reports them in older engines.
-- `env(safe-area-inset-*)` is always 0 in non-iOS WebKit (it's only populated on the iOS family), so the runtime rewrites `env()` to its own variables, exactly as on macOS.
+Needs the .NET 10 SDK. From this folder:
 
-## Plan
+```bash
+dotnet run --project windows
+```
 
-1. GUI shell: a small native window (WinUI 3 or Win32 + Direct2D) that draws the device chrome from `devices.json`. That's a port of `DeviceView.swift`: continuous corners, status bar art, cut-outs, Home button.
-2. Engine host: start `Playwright.exe` (WebKit) per engine; protocol over pipes; screencast into a Direct2D bitmap at device pixels.
-3. Input: pointer to touch, wheel to scroll, keyboard, IME.
-4. Runtime: inject `pwasim-runtime.js` and `pwasim-apis.js`; the host messages (`pwasim`, `pwasimAsk`) go over Playwright bindings instead of `WKScriptMessageHandler`.
-5. Push server, permissions, banners, badge (taskbar overlay icon), location: port `Services.swift` (Windows CNG for P-256 / HKDF / AES-GCM).
-6. Verify with the same test page and self-test against `docs/verification.md`.
+The first launch downloads Playwright's WebKit (about 66 MB on Windows) into the Playwright cache. `PWASim.exe install-webkit` does it ahead of time.
+
+A self-contained Windows build, and the posture self-test against it:
+
+```bash
+dotnet publish windows/PWASim.Windows.csproj -c Release -r win-x64 --self-contained -o windows/publish
+python scripts/selftest.py --app windows/publish/PWASim.exe
+```
+
+Command-line options are the macOS ones, except `-zoomMode physical` (see below).
+
+## Limits compared with macOS
+
+- **One engine.** Playwright publishes `win64` builds for current revisions only, so older iOS versions can't be emulated with an older engine. There is no Engine menu.
+- **No Web Inspector.** The page runs headless.
+- **Small viewport by shim only.** `svh` comes from the CSS rewrite, and `documentElement.clientHeight` from the runtime's getter. The engine's real small viewport is still the large one, which matters only to code that reads the layout viewport some other way.
+- **No Physical Size zoom.** Windows doesn't report the panel's physical size in a form Avalonia exposes. The zoom presets are Point Accurate (Ctrl+2), Pixel Accurate (Ctrl+3) and Fit Window (Ctrl+4).
+- **Latency.** Every frame goes through the screencast, so scrolling feels a little behind the macOS app's in-process WKWebView.
+
+## Alternative kept in reserve
+
+Embed WebKit directly in an HWND through WebKit's Windows port (`WKViewCreate` from WebKit2's C API). It gives lower latency and an inspector, but it means building against WebKit's Windows SDK, which Playwright doesn't ship.

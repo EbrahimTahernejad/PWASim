@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run PWASim's posture self-test on every device and check what the page reports.
 
-For each device in shared/devices.json this launches build/PWASim.app with
+For each device in shared/devices.json this launches PWASim (build/PWASim.app on
+macOS; the Windows build with --app windows/publish/PWASim.exe) with
 `-selfTest YES -quitAfterSelfTest YES`, loads the bundled test page with
 `?report=` pointing at a local collector, and then checks that every orientation
 the catalogue lists was reported with the catalogue's values:
@@ -9,7 +10,7 @@ the catalogue lists was reported with the catalogue's values:
   screen.orientation type and angle, env(safe-area-inset-*), innerWidth x innerHeight,
   clientHeight (= innerHeight - smallViewportInset), devicePixelRatio, standalone.
 
-Usage: scripts/selftest.py [--shots DIR] [--device ID ...]
+Usage: scripts/selftest.py [--app PATH] [--shots DIR] [--device ID ...]
 Exit status is 1 if any expected posture is missing or wrong. Standard library only.
 """
 import argparse, http.server, json, os, subprocess, sys, threading
@@ -51,10 +52,10 @@ def expected(device):
     return out
 
 
-def run(device, shots, timeout):
+def run(app, device, shots, timeout):
     start = len(reports)
     url = f"http://localhost:47811/test/?report=http://localhost:{PORT}/report&label=selftest"
-    args = [APP, "-device", device["id"], "-url", url, "-selfTest", "YES", "-quitAfterSelfTest", "YES",
+    args = [app, "-device", device["id"], "-url", url, "-selfTest", "YES", "-quitAfterSelfTest", "YES",
             "-selfTestPause", "2.5"]
     if shots:
         args += ["-selfTestShots", shots]
@@ -89,9 +90,10 @@ def main():
     p.add_argument("--shots", help="save a screenshot per posture into this folder")
     p.add_argument("--device", action="append", help="only these device ids")
     p.add_argument("--timeout", type=int, default=180)
+    p.add_argument("--app", default=APP, help="the PWASim executable (default: the macOS build)")
     a = p.parse_args()
-    if not os.path.exists(APP):
-        sys.exit(f"{APP} not found: run scripts/build-macos.sh first")
+    if not os.path.exists(a.app):
+        sys.exit(f"{a.app} not found: build it first (scripts/build-macos.sh, or windows/README in docs/windows.md)")
     if a.shots:
         os.makedirs(a.shots, exist_ok=True)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Collector)
@@ -103,7 +105,7 @@ def main():
     bad = 0
     for d in devices:
         print(f'{d["name"]} ({d["id"]})', flush=True)
-        n, failures = run(d, a.shots, a.timeout)
+        n, failures = run(a.app, d, a.shots, a.timeout)
         for f in failures:
             print(f"  FAIL {f}")
         print(f"  {len(failures)} problem(s)" if failures else f"  all {n} postures match", flush=True)

@@ -52,15 +52,22 @@ The bundled test page is served at `http://localhost:47811/test/` (File › Open
 | `macos/` | The macOS app (AppKit + WKWebView). |
 | `shared/devices.json` | Device geometry, measured. |
 | `shared/engines.json` | iOS version → WebKit revision → build per macOS. |
-| `shared/runtime/` | JS injected into every page: `pwasim-runtime.js` (standalone, safe areas, orientation, touch) and `pwasim-apis.js` (iOS API surface, scroll indicators). Shared with the planned Windows build. |
+| `windows/` | The Windows app (C#, .NET 10, Avalonia + Playwright's WebKit). |
+| `shared/runtime/` | JS injected into every page: `pwasim-runtime.js` (standalone, safe areas, orientation, touch) and `pwasim-apis.js` (iOS API surface, scroll indicators). Used by both apps. |
 | `testpage/` | The test page, its manifest and service worker. |
-| `scripts/` | `build-macos.sh` (build the app), `selftest.py` (check every posture against `devices.json`). |
-| `.github/workflows/macos.yml` | CI: build, self-test, upload the app; release on `v*` tags. |
+| `scripts/` | `build-macos.sh` (build the app), `selftest.py` (check every posture against `devices.json`; `--app` for the Windows build). |
+| `.github/workflows/` | `macos.yml` and `windows.yml`: build, self-test, upload the app; release on `v*` tags. |
 | `docs/` | [devices](docs/devices.md), [engines](docs/engines.md), [Windows](docs/windows.md), [WebKit APIs](docs/webkit-apis.md), [verification](docs/verification.md), [libs](docs/libs/README.md), [iOS/WebKit landmarks research](docs/research-ios-webkit-landmarks.md). |
 
 ## Windows
 
-Not built yet. The decision and plan are in [docs/windows.md](docs/windows.md): Playwright's Windows WebKit build, with the same `shared/` runtime and device data.
+`windows/` is a port to C# and [Avalonia](https://avaloniaui.net), rendering with Playwright's WebKit build for Windows (real WebKit, not WebView2). It uses the same device data, runtime and test page. It is checked in CI only so far. Build and run it with the .NET 10 SDK:
+
+```bash
+dotnet run --project windows
+```
+
+Every push builds `PWASim-windows-x64.zip` in GitHub Actions (`.github/workflows/windows.yml`) and runs the self-test against it. Details and limits (one engine, no Web Inspector): [docs/windows.md](docs/windows.md).
 
 ## Command-line options
 

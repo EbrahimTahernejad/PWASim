@@ -1,0 +1,78 @@
+# Builds PWASim for Windows, runs the posture self-test on every device, and uploads the app.
+# Versions and why: docs/libs/github-actions.md and docs/libs/windows.md.
+name: windows
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # gh release create on tags
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Toolchain
+        run: |
+          dotnet --info | Select-Object -First 12
+          python --version
+
+      - name: Check shared files
+        run: |
+          python -m json.tool shared/devices.json > $null
+          python -m json.tool shared/engines.json > $null
+          node --check shared/runtime/pwasim-runtime.js
+          node --check shared/runtime/pwasim-apis.js
+
+      - name: Build
+        run: dotnet publish windows/PWASim.Windows.csproj -c Release -r win-x64 --self-contained -o windows/publish
+
+      - name: Install Playwright WebKit
+        # PWASim.exe is a GUI-subsystem app: pwsh would not wait for it or see its exit code.
+        run: |
+          $p = Start-Process windows/publish/PWASim.exe -ArgumentList install-webkit -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "install-webkit exited $($p.ExitCode)" }
+
+      - name: Self-test (every device, every posture)
+        run: python scripts/selftest.py --app windows/publish/PWASim.exe --shots selftest-shots --timeout 300
+
+      - name: Zip
+        if: always()
+        run: Compress-Archive -Path windows/publish/* -DestinationPath PWASim-windows-x64.zip
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          path: PWASim-windows-x64.zip
+          archive: false
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selftest-shots-windows
+          path: selftest-shots
+          if-no-files-found: ignore
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The macOS workflow may have created the release first.
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release upload "${{ github.ref_name }}" PWASim-windows-x64.zip --clobber
+          if ($LASTEXITCODE -ne 0) { gh release create "${{ github.ref_name }}" PWASim-windows-x64.zip --generate-notes }

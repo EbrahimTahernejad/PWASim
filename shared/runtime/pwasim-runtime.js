@@ -35,12 +35,23 @@
   };
 
   // ---------------------------------------------------------------- safe areas
+  // Hosts whose WebKit can't do these natively turn the shims on (the Windows host does;
+  // the macOS host gets them from WebKit SPI): `(display-mode: standalone)` in media queries,
+  // and `svh` units, which a non-iOS WebKit makes equal to `vh`.
+  const SH = S.shims || {};
   const VAR = (side) => `--pwasim-sai-${side}`;
   const ENV_RX = /\b(?:env|constant)\(\s*safe-area-(?:max-)?inset-(top|right|bottom|left)\s*(?=[,)])/g;
-  const rewriteText = (t) => (t && t.indexOf('safe-area') !== -1) ? t.replace(ENV_RX, (_, side) => `var(${VAR(side)}`) : t;
+  const SV_RX = /(^|[^\w.-])(-?(?:\d+\.?\d*|\.\d+))sv(h|b)\b/g;
+  const needs = (t) => !!t && (t.indexOf('safe-area') !== -1 || (SH.svh && /\dsv[hb]\b/.test(t)));
+  const rewriteText = (t) => {
+    if (!needs(t)) return t;
+    if (t.indexOf('safe-area') !== -1) t = t.replace(ENV_RX, (_, side) => `var(${VAR(side)}`);
+    if (SH.svh) t = t.replace(SV_RX, (_, pre, n) => `${pre}calc(${n} * (1vh - var(--pwasim-svi) / 100))`);
+    return t;
+  };
 
   const STYLE_ID = '__pwasim-safe-area';
-  const varsCSS = () => `:root:root{${['top', 'right', 'bottom', 'left'].map((k) => `${VAR(k)}:${S.insets[k]}px`).join(';')}}`;
+  const varsCSS = () => `:root:root{${['top', 'right', 'bottom', 'left'].map((k) => `${VAR(k)}:${S.insets[k]}px`).join(';')};--pwasim-svi:${S.svi || 0}px}`;
   function ensureVarsStyle() {
     let el = document.getElementById(STYLE_ID);
     if (!el) {
@@ -57,7 +68,11 @@
   const MQ_TRUE = '(min-width: 0px)';
   const MQ_FALSE = '(max-width: -1px)';
   const MQ_RX = /\(\s*(any-)?(hover|pointer)\s*(?::\s*(none|hover|coarse|fine)\s*)?\)/g;
+  const DM_RX = /\(\s*display-mode\s*:\s*([a-z-]+)\s*\)/g;
   function rewriteMedia(q) {
+    if (q && SH.displayMode && q.indexOf('display-mode') !== -1) {
+      q = q.replace(DM_RX, (_, v) => (v === 'standalone' ? MQ_TRUE : MQ_FALSE));
+    }
     if (!q || !/hover|pointer/.test(q)) return q;
     return q.replace(MQ_RX, (_, any, feat, val) => {
       if (!val) return feat === 'pointer' ? MQ_TRUE : MQ_FALSE; // (pointer) true, (hover) false
@@ -77,7 +92,7 @@
       }
       if (r.style) {
         const t = r.style.cssText;
-        if (t.indexOf('safe-area') !== -1) {
+        if (needs(t)) {
           const n = rewriteText(t);
           if (n !== t) r.style.cssText = n;
         }
@@ -103,7 +118,7 @@
   async function crossOrigin(link) {
     try {
       const text = await window.webkit.messageHandlers.pwasimFetch.postMessage(link.href);
-      if (!text || text.indexOf('safe-area') === -1) return;
+      if (!needs(text)) return;
       const base = link.href;
       const abs = text.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => {
         if (/^(data:|[a-z]+:)/i.test(u) || u[0] === '#') return m;
@@ -119,7 +134,7 @@
   }
   function fixInline(el) {
     const s = el.getAttribute && el.getAttribute('style');
-    if (s && s.indexOf('safe-area') !== -1) {
+    if (needs(s)) {
       const n = rewriteText(s);
       if (n !== s) el.setAttribute('style', n);
     }
@@ -129,7 +144,7 @@
     for (let i = 0; i < sheets.length; i++) fixSheet(sheets[i]);
     const adopted = root.adoptedStyleSheets || [];
     for (let i = 0; i < adopted.length; i++) fixSheet(adopted[i]);
-    if (root.querySelectorAll) root.querySelectorAll('[style*="safe-area"]').forEach(fixInline);
+    if (root.querySelectorAll) root.querySelectorAll(SH.svh ? '[style*="safe-area"],[style*="sv"]' : '[style*="safe-area"]').forEach(fixInline);
   }
   const shadowRoots = new Set();
   let queued = false;
