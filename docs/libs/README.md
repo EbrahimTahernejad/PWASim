@@ -12,3 +12,4 @@ Every version below was read with a tool on 2026-12-14.
 | WebKit.framework (system) | 22625.1.29.11.28 | `Info.plist` of `/System/Library/Frameworks/WebKit.framework` | The "System WebKit" engine |
 | Playwright WebKit builds | r1668, r1860, r2035, r2083, r2182, r2248, r2287, r2405 | `gh api` on each Playwright release's `packages/playwright-core/browsers.json`, plus HEAD on each zip | [playwright-webkit.md](playwright-webkit.md) |
 | AppKit, WebKit, QuartzCore, CryptoKit, Network, Security | come with the macOS SDK | linked by `Package.swift` or imported | No separate versions |
+| `actions/checkout`, `actions/upload-artifact` (CI only) | v7.0.1, v7.0.2 | `gh api repos/actions/<name>/releases/latest` | [github-actions.md](github-actions.md); runner `macos-26` with Xcode 26.6 |

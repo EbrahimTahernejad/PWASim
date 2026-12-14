@@ -1,7 +1,7 @@
 # Verification
 
 **Date:** 2026-12-14.
-**Setup:** PWASim 0.1.0 on macOS 27.0.1 (Apple silicon), System WebKit 22625.1.29.11.28. Reference: Xcode 27.1 iOS Simulator (iOS 27.0 / 27.1).
+**Setup:** PWASim 0.1.0 on macOS 27.0.1 (Apple silicon), System WebKit 22625.1.29.11.28. Reference: Xcode 27.1 iOS Simulator (iOS 27.0 / 27.1; iPadOS 27.0 for the iPad).
 
 ## Method
 
@@ -14,6 +14,8 @@
 
    The test page was opened with `?report=` pointing at the same server. The self-test drives the real Rotate and Fold paths, the same code as ⌘←, ⌘→ and ⇧⌘F, through every posture the device allows, and saves a screenshot of each.
 3. The two sets of reports were compared field by field.
+
+The PWASim half is now automated: `scripts/selftest.py` runs the self-test on every device and checks each reported posture against `shared/devices.json` (orientation type and angle, insets, inner size, clientHeight, devicePixelRatio, standalone, scrollbar width). It exits non-zero on any mismatch, and CI runs it on every push (`.github/workflows/macos.yml`). Locally on 2026-12-14 it passed all 20 postures on the five devices.
 
 ## Result: every posture matches
 
@@ -37,10 +39,15 @@
 | iPhone SE (2nd gen) | | landscape-primary/90 | 0, 0, 0, 0 ✓ | 667 × 375 ✓ | 375 ✓ | 375 ✓ | 90 ✓ | ✓ | [png](screenshots/iphone-se-2-landscape-primary-90.png) |
 | iPhone SE (2nd gen) | | portrait-secondary/180 | 20, 0, 0, 0 ✓ | 375 × 667 ✓ | 647 ✓ | 667 ✓ | 180 ✓ | ✓ | [png](screenshots/iphone-se-2-portrait-secondary-180.png) |
 | iPhone SE (2nd gen) | | landscape-secondary/270 | 0, 0, 0, 0 ✓ | 667 × 375 ✓ | 375 ✓ | 375 ✓ | −90 ✓ | ✓ | [png](screenshots/iphone-se-2-landscape-secondary-270.png) |
+| iPad Air 11-inch (M4) | | portrait-primary/90 | 32, 0, 20, 0 ✓ | 820 × 1180 ✓ | 1148 ✓ | 1180 ✓ | 0 ✓ | ✓ | [png](screenshots/ipad-air-11-m4-portrait-primary-0.png) |
+| iPad Air 11-inch (M4) | | landscape-primary/0 | 32, 0, 20, 0 ✓ | 1180 × 820 ✓ | 788 ✓ | 820 ✓ | 90 ✓ | ✓ | [png](screenshots/ipad-air-11-m4-landscape-primary-90.png) |
+| iPad Air 11-inch (M4) | | portrait-secondary/270 | 32, 0, 20, 0 ✓ | 820 × 1180 ✓ | 1148 ✓ | 1180 ✓ | 180 ✓ | ✓ | [png](screenshots/ipad-air-11-m4-portrait-secondary-180.png) |
+| iPad Air 11-inch (M4) | | landscape-secondary/180 | 32, 0, 20, 0 ✓ | 1180 × 820 ✓ | 788 ✓ | 820 ✓ | −90 ✓ | ✓ | [png](screenshots/ipad-air-11-m4-landscape-secondary-270.png) |
 
 Also true in every posture:
 - `display-mode: standalone` matches and `navigator.standalone === true`;
-- `devicePixelRatio` is the device scale (3, or 2 on the SE);
+- `devicePixelRatio` is the device scale (3, or 2 on the SE and the iPad);
+- on the iPad, the UA, `navigator.platform` (`MacIntel`) and `maxTouchPoints` (5) match the Simulator's;
 - `screen` reports the device's portrait size;
 - scrollbar width is 0;
 - each rotation or fold fired `resize`, `orientationchange` and `screen.orientation` `change`.
@@ -57,4 +64,4 @@ The Duo unfolded has no landscape-primary, because its web angle is the physical
 | Declarative Web Push badge on the Dock | Set through `NSApp.dockTile.badgeLabel`; not visually checked. |
 | API gating by iOS version | ✓ Checked on the system engine (iOS 27): Notification, PushManager, setAppBadge, `window.pushManager`, wakeLock present; vibrate and Fullscreen absent. Older engines aren't checked (see below). |
 | Downloaded engines through `DYLD_FRAMEWORK_PATH` | ✓ r2405 (WebKit 627.1.10+) and r1860 (616.1.17+) loaded instead of the system WebKit and rendered a page. r1860 lacks View Transitions and anchor positioning, as iOS 16.4 does. Details in [engines.md](engines.md). The posture table above was run on the system WebKit only. |
-| iPad | Not measured: Simulator access wasn't granted. |
+| iPad status bar and grabber | ✓ Compared with the Simulator screenshot: time, date and app name at the same positions and size; Wi-Fi and battery trailing; resize arc in the bottom-right corner. |

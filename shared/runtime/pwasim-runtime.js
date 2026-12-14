@@ -187,7 +187,8 @@
     def(ScreenOrientation.prototype, 'type', () => S.type);
     def(ScreenOrientation.prototype, 'angle', () => S.angle);
   }
-  const wo = () => (S.angle === 270 ? -90 : S.angle);
+  // window.orientation follows the physical turn; screen.orientation.angle can differ (iPad).
+  const wo = () => (S.wo !== undefined ? S.wo : (S.angle === 270 ? -90 : S.angle));
   def(window, 'orientation', wo);
   let onOrient = null;
   Object.defineProperty(window, 'onorientationchange', {
@@ -326,7 +327,7 @@
     version: 1,
     state: () => JSON.parse(JSON.stringify(S)),
     update(next) {
-      const angleChanged = next.angle !== undefined && next.angle !== S.angle;
+      const angleChanged = (next.angle !== undefined && next.angle !== S.angle) || (next.wo !== undefined && next.wo !== S.wo);
       Object.assign(S, next);
       ensureVarsStyle();
       if (angleChanged) {

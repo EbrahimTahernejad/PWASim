@@ -259,7 +259,8 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
         var s = PageState()
         s.insets = effectiveInsets(l)
         s.type = l.orientationType
-        s.angle = l.angle
+        s.angle = l.reportedAngle
+        s.windowOrientation = l.angle == 270 ? -90 : l.angle
         s.screen = device.screenReport
         s.platform = device.platform
         s.maxTouchPoints = touchEmulation ? device.maxTouchPoints : 0
@@ -298,6 +299,7 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
         st.homeLight = bg.luminance < 0.5
         st.showSafeAreas = showSafeAreas
         st.cleanStatusBar = cleanStatusBar
+        st.appName = appName
         return st
     }
 

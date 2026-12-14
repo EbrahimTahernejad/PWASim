@@ -65,6 +65,7 @@ struct Screen: Decodable {
     let bodyCorners: [Double]?     // UL, UR, LR, LL; default: concentric with the screen
     let smallViewportInset: Double?
     let buttons: [Button]?
+    let cornerGrabber: Bool?       // iPadOS 26+: the window-resize arc in the bottom-right corner
     let orientations: [String: Orientation]
 
     struct Cutout: Decodable { let shape: String; let rect: [Double]; let radius: Double?; let flare: Double? }
@@ -74,6 +75,8 @@ struct Screen: Decodable {
     struct Button: Decodable { let edge: String; let from: Double; let length: Double }
     struct Orientation: Decodable {
         let type: String
+        /// `screen.orientation.angle` when it isn't the physical turn (iPad: portrait-primary reports 90).
+        let angle: Int?
         let insets: [Double]
         let statusBar: StatusBar?
         let homeWidth: Double?
@@ -82,7 +85,7 @@ struct Screen: Decodable {
     struct StatusBar: Decodable {
         let edge: String           // top | right | left
         let size: Double
-        let layout: String         // ears | trailing | vertical
+        let layout: String         // ears | trailing | vertical | classic | ipad
         let center: Double         // distance from the screen edge to the items' centre line
         let start: Double          // where the items start along the strip
     }
@@ -115,7 +118,8 @@ struct Layout {
     let device: Device
     let screenKey: String
     let screen: Screen
-    let angle: Int                 // web-facing angle
+    let angle: Int                 // web-facing angle (geometry and window.orientation)
+    let reportedAngle: Int         // screen.orientation.angle
     let orientationType: String
     let bodySize: CGSize
     let screenRect: CGRect         // in body coordinates
@@ -144,6 +148,7 @@ struct Layout {
         self.angle = angle
         let o = screen.orientations["\(angle)"]!
         orientationType = o.type
+        reportedAngle = o.angle ?? angle
         insets = EdgeInsets(o.insets)
         statusBar = o.statusBar
         smallViewportInset = o.smallViewportInset ?? screen.smallViewportInset ?? 0

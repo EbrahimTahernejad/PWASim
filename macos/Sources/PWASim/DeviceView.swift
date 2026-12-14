@@ -11,6 +11,7 @@ struct ChromeStyle: Equatable {
     var homeLight = true               // white home indicator
     var showSafeAreas = false
     var cleanStatusBar = false         // 9:41, full bars, full battery
+    var appName = ""                   // shown in the iPad status bar
 }
 
 /// One device, laid out in device points. Its bounds are always the device size
@@ -277,9 +278,16 @@ final class OverlayView: HostedLayerView {
 
     private func timeString(_ style: ChromeStyle) -> String {
         // Home-button iPhones show the period too (measured: "4:56 PM" on the SE, "4:56" on Face ID models).
-        let classic = lastLayout?.statusBar?.layout == "classic"
+        let classic = ["classic", "ipad"].contains(lastLayout?.statusBar?.layout ?? "")
         if style.cleanStatusBar { return classic ? "9:41 AM" : "9:41" }
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = classic ? "h:mm a" : "h:mm"
+        return f.string(from: Date())
+    }
+
+    /// iPad status bar date, e.g. "Mon Dec 14" (measured); Apple's clean date otherwise.
+    private func dateString(_ style: ChromeStyle) -> String {
+        if style.cleanStatusBar { return "Tue Jan 9" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEE MMM d"
         return f.string(from: Date())
     }
 
@@ -320,7 +328,20 @@ final class OverlayView: HostedLayerView {
             let fg = style.lightContent ? NSColor.white : NSColor.black
             shownTime = timeString(style)
             StatusBarArt.draw(sb, screen: s.size, cutout: layout.cutout?.rect, time: shownTime, color: fg,
-                              clean: style.cleanStatusBar, into: screen)
+                              clean: style.cleanStatusBar, date: dateString(style), appName: style.appName, into: screen)
+        }
+
+        // iPadOS window-resize grabber: a quarter arc inside the bottom-right screen corner (measured).
+        if layout.screen.cornerGrabber == true {
+            let g = Self.noAnim(CAShapeLayer())
+            let r = layout.screenCorners.lr, c = CGPoint(x: s.width - r, y: s.height - r)
+            let p = CGMutablePath()
+            p.addArc(center: c, radius: r - 4.5, startAngle: 0, endAngle: .pi / 2, clockwise: false)
+            g.path = p
+            g.fillColor = nil
+            g.strokeColor = NSColor(white: 0.5, alpha: 1).cgColor
+            g.lineWidth = 3; g.lineCap = .round
+            screen.addSublayer(g)
         }
 
         if let c = layout.cutout {
@@ -427,7 +448,7 @@ enum StatusBarArt {
     static let font = NSFont.systemFont(ofSize: 17, weight: .semibold)
 
     static func draw(_ sb: Screen.StatusBar, screen size: CGSize, cutout: CGRect?, time: String,
-                     color: NSColor, clean: Bool, into parent: CALayer) {
+                     color: NSColor, clean: Bool, date: String = "", appName: String = "", into parent: CALayer) {
         let timeL = text(time, color)
         let wifi = wifiLayer(color)
         let batt = batteryLayer(color, level: clean ? 1 : 0.8)
@@ -440,6 +461,18 @@ enum StatusBarArt {
         }
 
         switch sb.layout {
+        case "ipad":
+            // iPadOS: time, date and the app's name leading; Wi-Fi and battery trailing (measured, 14 pt).
+            let cy = sb.center
+            let regular = NSFont.systemFont(ofSize: 14, weight: .medium)
+            var x = sb.start
+            for (s, f) in [(time, regular), (date, regular), (appName, NSFont.systemFont(ofSize: 14, weight: .bold))] where !s.isEmpty {
+                let l = text(s, color, font: f)
+                place(l, cx: x + l.bounds.width / 2, cy: cy); x += l.bounds.width + 11.5
+            }
+            var r = size.width - 15.5
+            r -= batt.bounds.width / 2; place(batt, cx: r, cy: cy); r -= batt.bounds.width / 2 + 6.5
+            place(wifi, cx: r - wifi.bounds.width / 2, cy: cy)
         case "vertical":
             // A strip along the right (or left) edge: items stacked under the camera.
             let cx = sb.edge == "left" ? sb.center : size.width - sb.center

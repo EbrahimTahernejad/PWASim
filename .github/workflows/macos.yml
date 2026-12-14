@@ -1,0 +1,67 @@
+# Build PWASim for macOS, check every device posture, and publish the app.
+# Versions and the runner image are recorded in docs/libs/github-actions.md.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26          # Apple silicon, Xcode 26.6 by default
+    timeout-minutes: 30
+    permissions:
+      contents: write          # only used by the release step, on v* tags
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Check data and runtime
+        run: |
+          python3 -m json.tool shared/devices.json > /dev/null
+          python3 -m json.tool shared/engines.json > /dev/null
+          for f in shared/runtime/*.js testpage/*.js; do node --check "$f"; done
+
+      - name: Build
+        run: scripts/build-macos.sh
+
+      - name: Posture self-test (every device, against devices.json)
+        timeout-minutes: 15
+        run: scripts/selftest.py --shots selftest-shots
+
+      - name: Package
+        run: ditto -c -k --keepParent build/PWASim.app PWASim-macos-arm64.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: PWASim-macos-arm64.zip
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selftest-shots
+          path: selftest-shots
+          if-no-files-found: ignore
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" PWASim-macos-arm64.zip --generate-notes --repo "$GITHUB_REPOSITORY"

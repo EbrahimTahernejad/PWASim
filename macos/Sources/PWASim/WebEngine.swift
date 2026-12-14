@@ -15,6 +15,7 @@ struct PageState: Equatable {
     var insets = EdgeInsets()
     var type = "portrait-primary"
     var angle = 0
+    var windowOrientation = 0
     var screen: [Double] = [390, 844]
     var platform = "iPhone"
     var maxTouchPoints = 5
@@ -27,7 +28,7 @@ struct PageState: Equatable {
     var json: String {
         let obj: [String: Any] = [
             "insets": ["top": insets.top, "right": insets.right, "bottom": insets.bottom, "left": insets.left],
-            "type": type, "angle": angle, "screen": screen,
+            "type": type, "angle": angle, "wo": windowOrientation, "screen": screen,
             "platform": platform, "maxTouchPoints": maxTouchPoints, "touch": touch,
             "ios": ios, "location": location?.json ?? NSNull(), "permissions": permissions, "svi": svi,
         ]

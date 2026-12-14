@@ -1,16 +1,32 @@
 # PWASim
 
-PWASim previews a web app the way it runs **added to an iPhone Home Screen**: standalone, `viewport-fit=cover`, with the device's real safe areas, status bar, cut-out, home indicator or Home button, and rounded screen. It renders with WebKit: the system WebKit, or one of several downloaded WebKit builds that match landmark iOS versions.
+PWASim previews a web app the way it runs **added to an iPhone or iPad Home Screen**: standalone, `viewport-fit=cover`, with the device's real safe areas, status bar, cut-out, home indicator or Home button, and rounded screen. It renders with WebKit: the system WebKit, or one of several downloaded WebKit builds that match landmark iOS versions.
 
 It only models the installed-web-app case. A Safari tab, with its toolbars and browser chrome, is out of scope on purpose.
 
 ## Run it (macOS 14+, Apple silicon or Intel)
 
+From this folder:
+
 ```bash
-pwasim/scripts/build-macos.sh --run
+scripts/build-macos.sh --run
 ```
 
-This builds `pwasim/build/PWASim.app` (Swift Package, no third-party dependencies), signs it ad hoc and opens it. For a debug build: `cd pwasim/macos && swift run`.
+This builds `build/PWASim.app` (Swift Package, no third-party dependencies), signs it ad hoc and opens it. For a debug build: `cd macos && swift run`.
+
+Check every device posture against the catalogue (builds first if needed):
+
+```bash
+scripts/selftest.py
+```
+
+### Download a build
+
+Every push to `main` builds the app in GitHub Actions (`.github/workflows/macos.yml`), runs `scripts/selftest.py`, and attaches `PWASim-macos-arm64.zip` and the posture screenshots to the run. A `v*` tag also publishes the zip as a release. The build is signed ad hoc, not notarized, so macOS quarantines the download; clear it once:
+
+```bash
+xattr -dr com.apple.quarantine PWASim.app
+```
 
 The bundled test page is served at `http://localhost:47811/test/` (File › Open Test Page, ⇧⌘T). It shows every value a PWA can read: `env(safe-area-inset-*)`, viewport units, `display-mode`, `navigator.standalone`, orientation, events and API availability.
 
@@ -18,7 +34,7 @@ The bundled test page is served at `http://localhost:47811/test/` (File › Open
 
 | Area | Behaviour |
 |---|---|
-| Devices | iPhone Duo (folded and unfolded; portrait and both landscapes on each screen, as the real device allows), iPhone 18 Pro (Dynamic Island), iPhone 17e (notch), iPhone SE (2nd generation) (Home button, classic status bar, upside-down). Every number comes from the iOS Simulator; see [docs/devices.md](docs/devices.md). |
+| Devices | iPhone Duo (folded and unfolded; portrait and both landscapes on each screen, as the real device allows), iPhone 18 Pro (Dynamic Island), iPhone 17e (notch), iPhone SE (2nd generation) (Home button, classic status bar, upside-down), iPad Air 11-inch (M4) (Mac user agent, date and app name in the status bar, window-resize grabber, `screen.orientation.angle` 90 in portrait). Every number comes from the iOS Simulator; see [docs/devices.md](docs/devices.md). |
 | Standalone | `display-mode: standalone` matches, `navigator.standalone === true`, iPhone UA and platform, touch events, `hover: none`/`pointer: coarse`, `apple-mobile-web-app-status-bar-style` (`default`, `black`, `black-translucent`), `theme-color`. |
 | Safe areas | Real per-posture `env(safe-area-inset-*)`, `svh`/`lvh`/`dvh`, and `documentElement.clientHeight` (the small viewport, as on iOS). |
 | Chrome | Status bar (live clock, signal, Wi-Fi, battery; Device › Clean Status Bar shows 9:41), Dynamic Island / notch / camera hole, home indicator or Home button, side buttons, rounded screen corners that clip the page. |
@@ -38,6 +54,8 @@ The bundled test page is served at `http://localhost:47811/test/` (File › Open
 | `shared/engines.json` | iOS version → WebKit revision → build per macOS. |
 | `shared/runtime/` | JS injected into every page: `pwasim-runtime.js` (standalone, safe areas, orientation, touch) and `pwasim-apis.js` (iOS API surface, scroll indicators). Shared with the planned Windows build. |
 | `testpage/` | The test page, its manifest and service worker. |
+| `scripts/` | `build-macos.sh` (build the app), `selftest.py` (check every posture against `devices.json`). |
+| `.github/workflows/macos.yml` | CI: build, self-test, upload the app; release on `v*` tags. |
 | `docs/` | [devices](docs/devices.md), [engines](docs/engines.md), [Windows](docs/windows.md), [WebKit APIs](docs/webkit-apis.md), [verification](docs/verification.md), [libs](docs/libs/README.md), [iOS/WebKit landmarks research](docs/research-ios-webkit-landmarks.md). |
 
 ## Windows
@@ -50,7 +68,7 @@ Launch arguments are read as defaults, for example `open build/PWASim.app --args
 
 | Option | Effect |
 |---|---|
-| `-device <id>` | `iphone-duo`, `iphone-18-pro`, `iphone-17e`, `iphone-se-2` |
+| `-device <id>` | `iphone-duo`, `iphone-18-pro`, `iphone-17e`, `iphone-se-2`, `ipad-air-11-m4` |
 | `-folded YES/NO`, `-rotation 0/90/180/270` | Posture (physical rotation, counter-clockwise) |
 | `-zoomMode physical/point/pixel/fit` | Zoom preset |
 | `-url <url>` | Page to open |

@@ -173,23 +173,6 @@
         "start": 27
        }
       },
-      "90": {
-       "type": "landscape-primary",
-       "insets": [
-        0,
-        84,
-        34,
-        0
-       ],
-       "statusBar": {
-        "edge": "right",
-        "size": 84,
-        "layout": "vertical",
-        "center": 49,
-        "start": 31
-       },
-       "homeWidth": 245
-      },
       "180": {
        "type": "portrait-secondary",
        "insets": [
@@ -600,6 +583,147 @@
         0
        ],
        "smallViewportInset": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "ipad-air-11-m4",
+   "name": "iPad Air 11-inch (M4)",
+   "model": "iPad16,9",
+   "os": "iOS 27.0",
+   "scale": 2,
+   "ppi": 264,
+   "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+   "platform": "MacIntel",
+   "maxTouchPoints": 5,
+   "screenReport": [
+    820,
+    1180
+   ],
+   "frameColor": "#2c2c2c",
+   "physicalAngles": [
+    0,
+    90,
+    180,
+    270
+   ],
+   "screens": {
+    "main": {
+     "label": "iPad Air 11-inch (M4)",
+     "size": [
+      820,
+      1180
+     ],
+     "corners": [
+      18,
+      18,
+      18,
+      18
+     ],
+     "bezel": [
+      58,
+      58,
+      58,
+      58
+     ],
+     "bodyCorners": [
+      80,
+      80,
+      80,
+      80
+     ],
+     "cornerGrabber": true,
+     "buttons": [
+      {
+       "edge": "right",
+       "from": 62,
+       "length": 52
+      },
+      {
+       "edge": "right",
+       "from": 124,
+       "length": 52
+      },
+      {
+       "edge": "top",
+       "from": 715,
+       "length": 89
+      }
+     ],
+     "orientations": {
+      "0": {
+       "type": "portrait-primary",
+       "angle": 90,
+       "insets": [
+        32,
+        0,
+        20,
+        0
+       ],
+       "smallViewportInset": 32,
+       "statusBar": {
+        "edge": "top",
+        "size": 32,
+        "layout": "ipad",
+        "center": 16,
+        "start": 17
+       }
+      },
+      "90": {
+       "type": "landscape-primary",
+       "angle": 0,
+       "insets": [
+        32,
+        0,
+        20,
+        0
+       ],
+       "smallViewportInset": 32,
+       "statusBar": {
+        "edge": "top",
+        "size": 32,
+        "layout": "ipad",
+        "center": 16,
+        "start": 17
+       }
+      },
+      "180": {
+       "type": "portrait-secondary",
+       "angle": 270,
+       "insets": [
+        32,
+        0,
+        20,
+        0
+       ],
+       "smallViewportInset": 32,
+       "statusBar": {
+        "edge": "top",
+        "size": 32,
+        "layout": "ipad",
+        "center": 16,
+        "start": 17
+       }
+      },
+      "270": {
+       "type": "landscape-secondary",
+       "angle": 180,
+       "insets": [
+        32,
+        0,
+        20,
+        0
+       ],
+       "smallViewportInset": 32,
+       "statusBar": {
+        "edge": "top",
+        "size": 32,
+        "layout": "ipad",
+        "center": 16,
+        "start": 17
+       }
       }
      }
     }
