@@ -44,6 +44,12 @@ jobs:
         timeout-minutes: 15
         run: scripts/selftest.py --shots selftest-shots
 
+      - name: Touch self-test (finger scrolling in WebKit, real mouse events)
+        timeout-minutes: 5
+        run: |
+          xcrun swiftc -O scripts/touch-selftest.swift -o build/touch-selftest
+          build/touch-selftest shared/runtime/pwasim-runtime.js
+
       - name: Package
         run: ditto -c -k --keepParent build/PWASim.app PWASim-macos-arm64.zip
 

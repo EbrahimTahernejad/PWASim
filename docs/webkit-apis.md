@@ -20,6 +20,16 @@ The web view's frame is always the device's exact size in points. Zoom scales it
 - **`env(safe-area-inset-*)`.** WebKit only fills these on the iOS family; on macOS they're always 0. The runtime rewrites `env()` in every stylesheet (inline, `<style>`, same-origin and cross-origin `<link>`, the last fetched natively outside CORS) to `var(--pwasim-sai-*)`, and sets those per posture.
 - Screen and orientation: `screen`, `screen.orientation`, `window.orientation`, `orientationchange`.
 - `navigator.platform`/`maxTouchPoints`, `hover`/`pointer` media queries, touch events from the mouse.
+- **Finger scrolling.** A mouse drag is a finger, so it scrolls instead of selecting text:
+  - The pan starts after 10 pt of movement.
+  - The nearest element that can scroll that way takes it; `touch-action` and a cancelled `touchstart`/`touchmove` stop it.
+  - Once it starts, the page gets `pointercancel` and no more pointer or mouse events, and no click.
+  - On release the scroll glides on, losing speed at `UIScrollView.DecelerationRate.normal` (0.998 per ms, which WKWebView's scroll view uses). Velocity is measured over the last 100 ms up to the release, so a finger that stopped first doesn't glide.
+  - A press during a glide only stops it.
+  - Held still for 0.5 s before moving, a press selects text or drags instead (`UILongPressGestureRecognizer` defaults: 0.5 s, 10 pt).
+  - The constants were read from UIKit in a Mac Catalyst build; UIScrollView's own pan threshold isn't public, so the long-press 10 pt is used.
+  - There is no rubber band at the ends.
+  - `scripts/touch-selftest.swift` checks all of this in a real WKWebView with real mouse events, and CI runs it.
 
 `pwasim-apis.js` (gated by the engine's iOS version):
 

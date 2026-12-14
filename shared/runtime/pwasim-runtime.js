@@ -297,6 +297,191 @@
     }
   }
 
+  // ---------------------------------------------------------------- finger scrolling
+  // A mouse drag is a finger, so it scrolls the page instead of selecting text, and keeps
+  // gliding after release with UIScrollView's deceleration. As on iOS:
+  //   - text selection and drag-and-drop need a long press first;
+  //   - one scroller is chosen when the pan starts (the nearest that can move that way);
+  //   - touch-action and a cancelled touchstart/touchmove stop the pan;
+  //   - once the pan starts the page gets pointercancel, no more pointer/mouse events, no click;
+  //   - a press during a glide stops it and doesn't click.
+  if (S.touch) {
+    // UILongPressGestureRecognizer defaults, read from UIKit: 0.5 s held within 10 pt is a long press.
+    // A press that moves further than that first is a pan (UIScrollView's own threshold isn't public).
+    const SLOP = 10;
+    const LONG_PRESS = 500;
+    const DECEL = 0.998;      // velocity kept per ms: UIScrollView.DecelerationRate.normal, which WKWebView's scroll view uses (read from UIKit)
+    const STOP = 0.01;        // pt/ms below which a glide ends
+    let g = null, glide = 0, glideAt = 0;   // glideAt: when the glide last moved
+    const rootEl = () => document.scrollingElement || document.documentElement;
+    const up = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+    const isEditable = (n) => !!(n && n.closest && n.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
+    function allowedAxes(el) {
+      let x = true, y = true;
+      for (let n = el; n && n.nodeType === 1; n = up(n)) {
+        const ta = getComputedStyle(n).touchAction || 'auto';
+        if (ta === 'none') return { x: false, y: false };
+        if (ta === 'auto' || ta === 'manipulation') continue;
+        if (!/pan-(x|left|right)/.test(ta)) x = false;
+        if (!/pan-(y|up|down)/.test(ta)) y = false;
+      }
+      return { x, y };
+    }
+    // Scroll range of n on an axis as [lo, hi] in scrollLeft/scrollTop units (RTL x runs negative).
+    function range(n, ax) {
+      const root = n === rootEl();
+      const size = ax === 'y' ? (root ? innerHeight : n.clientHeight) : (root ? innerWidth : n.clientWidth);
+      const max = Math.max(0, (ax === 'y' ? n.scrollHeight : n.scrollWidth) - size);
+      if (!root) {
+        const ov = getComputedStyle(n)[ax === 'y' ? 'overflowY' : 'overflowX'];
+        if (!/auto|scroll|overlay/.test(ov)) return null;
+      }
+      if (max < 1) return null;
+      const rtl = ax === 'x' && getComputedStyle(n).direction === 'rtl';
+      return rtl ? [-max, 0] : [0, max];
+    }
+    const pos = (n, ax) => (ax === 'y' ? n.scrollTop : n.scrollLeft);
+    function canMove(n, ax, delta) {
+      const r = range(n, ax);
+      if (!r) return false;
+      const p = pos(n, ax);
+      return delta > 0 ? p < r[1] - 0.5 : p > r[0] + 0.5;
+    }
+    // Instant even under `scroll-behavior: smooth`; engines older than the 'instant' keyword
+    // reject it, and there plain assignment is instant.
+    function moveBy(n, dx, dy) {
+      const opts = { behavior: 'instant' };
+      if (dx) opts.left = pos(n, 'x') + dx;
+      if (dy) opts.top = pos(n, 'y') + dy;
+      try { if (n === rootEl()) window.scrollTo(opts); else n.scrollTo(opts); }
+      catch (_) { if (dx) n.scrollLeft = opts.left; if (dy) n.scrollTop = opts.top; }
+    }
+    function pickScroller(target, dx, dy, axes) {
+      const ax = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x';
+      const order = ax === 'y' ? [['y', dy], ['x', dx]] : [['x', dx], ['y', dy]];
+      for (const [a, d] of order) {
+        if (!axes[a] || !d) continue;
+        for (let n = target; n && n.nodeType === 1; n = up(n)) if (canMove(n, a, d)) return n;
+        if (canMove(rootEl(), a, d)) return rootEl();
+      }
+      return null;
+    }
+    // True only for a glide that is really moving: when frames are throttled (hidden window,
+    // background tab) a pending frame is not a glide the user can see, and a press must act normally.
+    const stopGlide = () => {
+      if (!glide) return false;
+      cancelAnimationFrame(glide); glide = 0;
+      return performance.now() - glideAt < 100;
+    };
+    function startGlide(n, vx, vy) {
+      let last = performance.now();
+      glideAt = last;
+      const step = (now) => {
+        const dt = Math.min(50, now - last); last = now;
+        const k = Math.pow(DECEL, dt);
+        vx *= k; vy *= k;
+        const bx = pos(n, 'x'), by = pos(n, 'y');
+        moveBy(n, -vx * dt, -vy * dt);
+        const stuck = pos(n, 'x') === bx && pos(n, 'y') === by;
+        glideAt = now;
+        glide = Math.hypot(vx, vy) < STOP || stuck ? 0 : requestAnimationFrame(step);
+      };
+      glide = requestAnimationFrame(step);
+    }
+    // Held still for LONG_PRESS before moving: the press selects or drags instead of panning.
+    // Measured from the press rather than set by a timer, which a throttled page can run late.
+    const isLong = (st) => !st.pan && performance.now() - st.t0 >= LONG_PRESS;
+    // WebKit sends selectstart on the press itself, before a long press can be told apart, and
+    // that one is cancelled (a pan must not select). So after a long press the selection is
+    // made here: from the press point to the pointer, as dragging a selection handle does.
+    const caretAt = (x, y) => document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y)
+      : (document.caretPositionFromPoint && ((p) => { if (!p) return null; const r = document.createRange(); r.setStart(p.offsetNode, p.offset); return r; })(document.caretPositionFromPoint(x, y)));
+    function selectTo(st, e) {
+      if (st.noSelect || isEditable(st.target)) return;
+      const us = getComputedStyle(st.target.nodeType === 1 ? st.target : st.target.parentElement);
+      if ((us.userSelect || us.webkitUserSelect) === 'none') { st.noSelect = true; return; }
+      st.anchor = st.anchor || caretAt(st.x0, st.y0);
+      const focus = caretAt(e.clientX, e.clientY);
+      if (!st.anchor || !focus) return;
+      getSelection().setBaseAndExtent(st.anchor.startContainer, st.anchor.startOffset, focus.startContainer, focus.startOffset);
+      e.preventDefault();
+    }
+    const swallowClick = () => {
+      const stop = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, true), 400);
+    };
+
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !e.isTrusted) return;
+      const target = e.composedPath()[0] || e.target;
+      const stopped = stopGlide();
+      if (stopped) {
+        // A press during a glide only stops it.
+        e.preventDefault(); e.stopImmediatePropagation(); swallowClick();
+        g = { stopper: true };
+        return;
+      }
+      if (isEditable(target) && target === document.activeElement) { g = null; return; }
+      g = { target, t0: performance.now(), x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, pan: null, samples: [] };
+    }, true);
+
+    window.addEventListener('pointermove', (e) => {
+      if (!g || !e.isTrusted) return;
+      if (g.stopper) { e.stopImmediatePropagation(); return; }
+      if (!g.pan) {
+        if (isLong(g)) { selectTo(g, e); return; }
+        const dx = g.x0 - e.clientX, dy = g.y0 - e.clientY;
+        if (Math.hypot(dx, dy) < SLOP) return;
+        if (finger && finger.cancelled) { g = null; return; }
+        const axes = allowedAxes(g.target);
+        const n = (axes.x || axes.y) && pickScroller(g.target, axes.x ? dx : 0, axes.y ? dy : 0, axes);
+        if (!n) { g = null; return; }
+        g.pan = { n, axes };
+        getSelection && getSelection().removeAllRanges();
+        try {
+          g.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true }));
+        } catch (_) {}
+      }
+      const { n, axes } = g.pan;
+      moveBy(n, axes.x ? g.x - e.clientX : 0, axes.y ? g.y - e.clientY : 0);
+      g.x = e.clientX; g.y = e.clientY;
+      // Event times, not handler times: WebKit hands moves over once per frame, so handlers run late.
+      g.samples.push([e.timeStamp, e.clientX, e.clientY]);
+      while (g.samples.length > 2 && e.timeStamp - g.samples[0][0] > 100) g.samples.shift();
+      e.stopImmediatePropagation();
+    }, true);
+
+    const release = (e) => {
+      if (!g || !e.isTrusted) return;
+      const ended = g; g = null;
+      if (ended.stopper) { e.stopImmediatePropagation(); return; }
+      if (!ended.pan) return;
+      e.stopImmediatePropagation();
+      swallowClick();
+      if (e.type !== 'pointerup') return;
+      // Velocity over the last 100 ms up to the release itself, so a finger that stopped before
+      // letting go has (nearly) none and doesn't glide.
+      const s = ended.samples.concat([[e.timeStamp, e.clientX, e.clientY]]);
+      while (s.length > 2 && e.timeStamp - s[0][0] > 100) s.shift();
+      const [t0, x0, y0] = s[0], [t1, x1, y1] = s[s.length - 1];
+      const dt = Math.max(1, t1 - t0);
+      const vx = ended.pan.axes.x ? (x1 - x0) / dt : 0, vy = ended.pan.axes.y ? (y1 - y0) / dt : 0;
+      if (Math.hypot(vx, vy) > STOP * 10) startGlide(ended.pan.n, vx, vy);
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    // While a finger is down, no text selection or native drag without a long press, and no
+    // mouse events once it pans (iOS sends none during a scroll).
+    for (const n of ['selectstart', 'dragstart']) {
+      window.addEventListener(n, (e) => { if (g && !g.stopper && !isLong(g)) e.preventDefault(); }, true);
+    }
+    for (const n of ['mousemove', 'mouseup']) {
+      window.addEventListener(n, (e) => { if (g && (g.pan || g.stopper)) e.stopImmediatePropagation(); }, true);
+    }
+    window.addEventListener('wheel', stopGlide, { capture: true, passive: true });
+  }
+
   // ---------------------------------------------------------------- page facts for the host
   function themeColor() {
     const metas = document.querySelectorAll('meta[name="theme-color"]');
