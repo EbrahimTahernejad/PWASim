@@ -55,7 +55,7 @@ public sealed class DeviceView : Control
         InvalidateVisual();
     }
 
-    public void SetStyle(ChromeStyle style) { if (style != Style) { Chrome = style; InvalidateVisual(); } }
+    public void SetStyle(ChromeStyle style) { if (style != Chrome) { Chrome = style; InvalidateVisual(); } }
 
     void StepAnimation()
     {
