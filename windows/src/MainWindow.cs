@@ -59,7 +59,7 @@ public sealed class MainWindow : Window
         AddShortcuts();
         ApplyDevice(0, restartEngine: false);
         Opened += async (_, _) => await StartAsync();
-        Closing += (_, _) => SaveSettings();
+        Closing += (_, _) => { SaveSettings(); _devTools?.Close(); };
     }
 
     DeviceLayout Layout => new(_device, _device.ScreenKey(_folded), _device.WebAngle(_rotation, _folded));
@@ -163,6 +163,8 @@ public sealed class MainWindow : Window
         view.Items.Add(Item("Pixel Accurate", () => SetZoom(ZoomMode.Pixel), "Ctrl+D3"));
 
         var dev = new MenuItem { Header = "De_velop" };
+        dev.Items.Add(Item("Dev Tools", ShowDevTools, "F12"));
+        dev.Items.Add(new Separator());
         dev.Items.Add(Item("Run Posture Self-Test", () => RunSelfTest(2.5, null)));
 
         var m = new Menu();
@@ -185,6 +187,20 @@ public sealed class MainWindow : Window
         Bind("Ctrl+D2", () => SetZoom(ZoomMode.Point));
         Bind("Ctrl+D3", () => SetZoom(ZoomMode.Pixel));
         Bind("Ctrl+D4", () => SetZoom(ZoomMode.Fit));
+        Bind("F12", ShowDevTools);
+        Bind("Ctrl+Shift+I", ShowDevTools);
+    }
+
+    DevToolsWindow? _devTools;
+    void ShowDevTools()
+    {
+        if (_devTools == null)
+        {
+            _devTools = new DevToolsWindow(_engine);
+            _devTools.Closed += (_, _) => _devTools = null;
+            _devTools.Show();
+        }
+        else _devTools.Activate();
     }
 
     // ------------------------------------------------------------------ engine
@@ -246,6 +262,65 @@ public sealed class MainWindow : Window
             RunSelfTest(_args.Double("selfTestPause") ?? 2.5, () => { if (_args.Bool("quitAfterSelfTest") == true) Close(); });
         else if (_args.Get("screenshotTo") is { } dir)
             DispatcherTimer.RunOnce(() => _ = SaveScreenshotAsync(dir, "shot.png"), TimeSpan.FromSeconds(3));
+        else if (_args.Get("devToolsTest") is { } report)
+            _ = DevToolsTestAsync(report);
+    }
+
+    /// `PWASim.exe -devToolsTest <report.txt>`: opens Dev Tools, checks console capture, script
+    /// evaluation, the network log and storage on the loaded page, writes PASS/FAIL lines, quits.
+    async Task DevToolsTestAsync(string reportPath)
+    {
+        var lines = new List<string>();
+        var fails = 0;
+        void Check(string name, bool ok, string detail)
+        {
+            lines.Add($"{(ok ? "PASS" : "FAIL")}  {name}  ({detail.Replace('\n', ' ')})");
+            if (!ok) fails++;
+        }
+        var console = new List<ConsoleLine>();
+        var net = new List<NetLine>();
+        _engine.ConsoleOutput += l => { lock (console) console.Add(l); };
+        _engine.Network += n => { lock (net) net.Add(n); };
+        bool Logged(string level, string text) { lock (console) return console.Any(c => c.Level == level && c.Text.Contains(text)); }
+        try
+        {
+            ShowDevTools();
+            Check("dev tools window opens", _devTools != null, _devTools?.Title ?? "none");
+            await _engine.ReloadAsync();
+            await Task.Delay(3000);
+            lock (net) Check("network log has the page", net.Any(n => n.Status == 200 && n.Url.StartsWith(_engine.Url.Split('#')[0])),
+                $"{net.Count} requests: " + string.Join(", ", net.Take(4).Select(n => $"{n.Status} {n.Url}")));
+
+            var (ok, text) = await _engine.EvalAsync("1 + 1");
+            Check("eval: expression", ok && text == "2", text);
+            (ok, text) = await _engine.EvalAsync("let a = 2; a * 21");
+            Check("eval: statements", ok && text == "42", text);
+            (ok, text) = await _engine.EvalAsync("new Promise((r) => setTimeout(() => r('later'), 50))");
+            Check("eval: promise is awaited", ok && text == "later", text);
+            (ok, text) = await _engine.EvalAsync("({ a: 1, b: [1, 2], c: 'x' })");
+            Check("eval: object", ok && text == "{a: 1, b: [1, 2], c: \"x\"}", text);
+            (ok, text) = await _engine.EvalAsync("notDefinedAnywhere.x");
+            Check("eval: error", !ok && text.Contains("ReferenceError"), text);
+
+            await _engine.EvalAsync("console.warn('pwasim-devtools-warn'); console.log('pwasim-devtools-log'); 1");
+            await _engine.EvalAsync("setTimeout(() => { throw new Error('pwasim-devtools-uncaught'); }, 0); 1");
+            await Task.Delay(800);
+            Check("console: log", Logged("log", "pwasim-devtools-log"), "");
+            Check("console: warning", Logged("warning", "pwasim-devtools-warn"), "");
+            Check("console: uncaught error", Logged("error", "pwasim-devtools-uncaught"), "");
+
+            await _engine.EvalAsync("localStorage.setItem('pwasim-devtools-key', 'v1'); 1");
+            var report = await _engine.StorageReportAsync();
+            Check("storage: local storage listed", report.Contains("pwasim-devtools-key = v1"), report.Split('\n').FirstOrDefault() ?? "");
+            await _engine.ClearSiteDataAsync();
+            await Task.Delay(2500);
+            report = await _engine.StorageReportAsync();
+            Check("storage: clear site data", !report.Contains("pwasim-devtools-key"), "");
+        }
+        catch (Exception e) { Check("no exception", false, e.Message); }
+        lines.Add(fails == 0 ? "all dev tools checks pass" : $"{fails} dev tools check(s) failed");
+        try { File.WriteAllLines(reportPath, lines); } catch (Exception e) { Console.Error.WriteLine(e); }
+        Close();
     }
 
     async Task OpenAsync(string text)

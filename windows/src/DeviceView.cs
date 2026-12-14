@@ -137,9 +137,10 @@ public sealed class DeviceView : Control
     {
         var s = l.Device.Scale;
         var size = l.ScreenSize;
-        var rtb = new RenderTargetBitmap(new PixelSize((int)Math.Round(size.Width * s), (int)Math.Round(size.Height * s)), new Vector(96 * s, 96 * s));
+        // 96 DPI keeps one drawing unit = one pixel; the device scale is applied once, here.
+        var rtb = new RenderTargetBitmap(new PixelSize((int)Math.Round(size.Width * s), (int)Math.Round(size.Height * s)), new Vector(96, 96));
         using (var dc = rtb.CreateDrawingContext())
-        using (dc.PushTransform(Matrix.CreateTranslation(-l.ScreenRect.X, -l.ScreenRect.Y)))
+        using (dc.PushTransform(Matrix.CreateTranslation(-l.ScreenRect.X, -l.ScreenRect.Y) * Matrix.CreateScale(s, s)))
         {
             DeviceRenderer.Draw(dc, l, st, frame, DateTime.Now);
         }

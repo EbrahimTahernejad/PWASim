@@ -50,6 +50,15 @@ jobs:
       - name: Self-test (every device, every posture)
         run: python scripts/selftest.py --app windows/publish/PWASim.exe --shots selftest-shots --timeout 300
 
+      - name: Dev tools self-test (console, eval, network, storage)
+        timeout-minutes: 5
+        run: |
+          $report = Join-Path $PWD 'devtools-report.txt'
+          Start-Process windows/publish/PWASim.exe -ArgumentList '-url', 'http://localhost:47811/test/', '-devToolsTest', $report -Wait -NoNewWindow
+          if (-not (Test-Path $report)) { throw 'no dev tools report was written' }
+          Get-Content $report
+          if (-not (Select-String -Path $report -Pattern 'all dev tools checks pass' -Quiet)) { throw 'dev tools checks failed' }
+
       - name: Zip
         if: always()
         run: Compress-Archive -Path windows/publish/* -DestinationPath PWASim-windows-x64.zip

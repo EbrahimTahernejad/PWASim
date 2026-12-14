@@ -63,7 +63,12 @@ Command-line options are the macOS ones, except `-zoomMode physical` (see below)
 ## Limits compared with macOS
 
 - **One engine.** Playwright publishes `win64` builds for current revisions only, so older iOS versions can't be emulated with an older engine. There is no Engine menu.
-- **No Web Inspector.** The page runs headless.
+- **No Web Inspector; Dev Tools instead.** The page runs headless, and Playwright's docs say that opening the WebKit inspector pauses the script that drives the page. **Develop › Dev Tools** (F12 or Ctrl+Shift+I) is PWASim's own panel, fed by Playwright page events:
+  - **Console:** `console.*` messages and uncaught errors, plus a prompt that runs JavaScript in the page (Enter runs, Shift+Enter adds a line, ↑/↓ for history; promises are awaited).
+  - **Network:** each request with its status, method, time, type and URL; failures show the reason.
+  - **Storage:** local and session storage, cookies (HttpOnly too), service workers, Cache Storage and IndexedDB of the current origin, and **Clear Site Data and Reload**.
+
+  It has no element inspector, debugger or profiler. `PWASim.exe -devToolsTest report.txt` checks it, and CI runs that.
 - **Small viewport by shim only.** `svh` comes from the CSS rewrite, and `documentElement.clientHeight` from the runtime's getter. The engine's real small viewport is still the large one, which matters only to code that reads the layout viewport some other way.
 - **No Physical Size zoom.** Windows doesn't report the panel's physical size in a form Avalonia exposes. The zoom presets are Point Accurate (Ctrl+2), Pixel Accurate (Ctrl+3) and Fit Window (Ctrl+4).
 - **Latency.** Every frame goes through the screencast, so scrolling feels a little behind the macOS app's in-process WKWebView.

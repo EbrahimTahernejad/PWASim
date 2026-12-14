@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -38,6 +39,11 @@ public sealed record PageState
     }
 }
 
+/// A console message or uncaught error from the page (Level: log, info, warning, error, debug, …).
+public sealed record ConsoleLine(DateTime Time, string Level, string Text, string Source);
+/// One finished or failed request. Status is 0 when it failed (Note holds the reason).
+public sealed record NetLine(DateTime Time, string Method, string Url, string Type, int Status, string Note, double Ms);
+
 public sealed record PageFacts(string? StatusBarStyle, string? ThemeColor, string? Background, bool ViewportFitCover, string Title);
 
 /// Hosts one page in Playwright's WebKit build, headless, and streams it as JPEG frames.
@@ -65,6 +71,8 @@ public sealed class Engine : IAsyncDisposable
     public event Action<JsonElement>? Message;            // notify, badge
     public event Action<string, string>? Navigated;      // url, title
     public event Action<string>? Log;
+    public event Action<ConsoleLine>? ConsoleOutput;    // dev tools: console + uncaught errors
+    public event Action<NetLine>? Network;              // dev tools: requests
     public Func<JsonElement, Task<JsonNode?>>? Ask;       // permission, subscribe, getSubscription, unsubscribe
     public PageFacts CurrentFacts { get; private set; } = new(null, null, null, false, "");
     public string Url => _page?.Url ?? "";
@@ -112,6 +120,7 @@ public sealed class Engine : IAsyncDisposable
             CurrentFacts = new(null, null, null, false, "");
             Navigated?.Invoke(f.Url, "");
         };
+        WireDevTools(_page);
         _page.Load += async (_, p) =>
         {
             try { Navigated?.Invoke(p.Url, await p.TitleAsync()); } catch { }
@@ -124,6 +133,145 @@ public sealed class Engine : IAsyncDisposable
             Quality = 92,
         });
         if (!string.IsNullOrEmpty(url)) await LoadAsync(url);
+    }
+
+    // ------------------------------------------------------------------ dev tools
+    // Playwright's WebKit can show its Web Inspector only in a headed browser, and opening it pauses
+    // the script that drives the page. So PWASim has its own small panel fed by page events.
+
+    void WireDevTools(IPage page)
+    {
+        page.Console += (_, m) => ConsoleOutput?.Invoke(new(DateTime.Now, m.Type, m.Text, m.Location));
+        page.PageError += (_, err) => ConsoleOutput?.Invoke(new(DateTime.Now, "error", err, "uncaught"));
+        var started = new System.Collections.Concurrent.ConcurrentDictionary<IRequest, DateTime>();
+        page.Request += (_, r) => started[r] = DateTime.Now;
+        void Done(IRequest r, int status, string note)
+        {
+            var t0 = started.TryRemove(r, out var t) ? t : DateTime.Now;
+            Network?.Invoke(new(DateTime.Now, r.Method, r.Url, r.ResourceType, status, note, (DateTime.Now - t0).TotalMilliseconds));
+        }
+        page.RequestFinished += (_, r) =>
+        {
+            var resp = r.ExistingResponse;
+            Done(r, resp?.Status ?? 0, resp == null ? "" : (resp.FromServiceWorker ? "service worker" : resp.StatusText));
+        };
+        page.RequestFailed += (_, r) => Done(r, 0, r.Failure ?? "failed");
+    }
+
+    /// Runs `source` in the page as the console would (an expression or statements; a promise is
+    /// awaited) and returns its value as text.
+    public async Task<(bool Ok, string Text)> EvalAsync(string source)
+    {
+        if (_page == null) return (false, "No page.");
+        try
+        {
+            var r = await _page.EvaluateAsync<JsonElement>(EvalJs, source);
+            return (r.GetProperty("ok").GetBoolean(), r.GetProperty("text").GetString() ?? "");
+        }
+        catch (Exception e) { return (false, e.Message); }
+    }
+
+    const string EvalJs = """
+        async (src) => {
+          const seen = new WeakSet();
+          const show = (v, d) => {
+            if (v === undefined) return 'undefined';
+            if (v === null || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return String(v);
+            if (typeof v === 'string') return d ? JSON.stringify(v) : v;
+            if (typeof v === 'symbol') return v.toString();
+            if (typeof v === 'function') return 'ƒ ' + (v.name || '') + '()';
+            if (v instanceof Error) return v.stack || String(v);
+            if (typeof Node !== 'undefined' && v instanceof Node) return v.outerHTML ? v.outerHTML.slice(0, 400) : v.nodeName;
+            if (seen.has(v)) return '[Circular]';
+            if (d > 2) return Array.isArray(v) ? '[…]' : '{…}';
+            seen.add(v);
+            if (Array.isArray(v)) return '[' + v.slice(0, 100).map((x) => show(x, d + 1)).join(', ') + (v.length > 100 ? ', …' : '') + ']';
+            const keys = Object.keys(v).slice(0, 100);
+            const name = v.constructor && v.constructor.name !== 'Object' ? v.constructor.name + ' ' : '';
+            return name + '{' + keys.map((k) => k + ': ' + show(v[k], d + 1)).join(', ') + '}';
+          };
+          try {
+            let v;
+            try { v = (0, eval)('(' + src + '\n)'); } catch (e) { if (!(e instanceof SyntaxError)) throw e; v = (0, eval)(src); }
+            if (v && typeof v.then === 'function') v = await v;
+            return { ok: true, text: show(v, 0) };
+          } catch (e) {
+            return { ok: false, text: (e && e.stack) ? String(e) + '\n' + e.stack : String(e) };
+          }
+        }
+        """;
+
+    /// Local and session storage, cookies (HttpOnly ones too), caches and service workers of the page.
+    public async Task<string> StorageReportAsync()
+    {
+        if (_page == null || _ctx == null) return "No page.";
+        var sb = new StringBuilder();
+        try
+        {
+            var js = await _page.EvaluateAsync<JsonElement>("""
+                async () => {
+                  const dump = (s) => { const o = {}; try { for (let i = 0; i < s.length; i++) { const k = s.key(i); o[k] = s.getItem(k); } } catch (_) {} return o; };
+                  let caches_ = []; try { caches_ = await caches.keys(); } catch (_) {}
+                  let sw = []; try { sw = (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope + (r.active ? ' (active)' : r.waiting ? ' (waiting)' : r.installing ? ' (installing)' : '')); } catch (_) {}
+                  let idb = []; try { idb = (await indexedDB.databases()).map((d) => d.name + ' v' + d.version); } catch (_) {}
+                  return { origin: location.origin, local: dump(localStorage), session: dump(sessionStorage), caches: caches_, sw, idb };
+                }
+                """);
+            sb.AppendLine("Origin  " + js.GetProperty("origin").GetString());
+            void Map(string title, JsonElement o)
+            {
+                sb.AppendLine().AppendLine(title);
+                var any = false;
+                foreach (var p in o.EnumerateObject()) { any = true; sb.AppendLine($"  {p.Name} = {p.Value.GetString()}"); }
+                if (!any) sb.AppendLine("  (empty)");
+            }
+            void List(string title, JsonElement a)
+            {
+                sb.AppendLine().AppendLine(title);
+                var any = false;
+                foreach (var x in a.EnumerateArray()) { any = true; sb.AppendLine("  " + x.GetString()); }
+                if (!any) sb.AppendLine("  (none)");
+            }
+            Map("Local Storage", js.GetProperty("local"));
+            Map("Session Storage", js.GetProperty("session"));
+            List("Service Workers", js.GetProperty("sw"));
+            List("Cache Storage", js.GetProperty("caches"));
+            List("IndexedDB", js.GetProperty("idb"));
+        }
+        catch (Exception e) { sb.AppendLine("Page storage unavailable: " + e.Message); }
+        sb.AppendLine().AppendLine("Cookies");
+        try
+        {
+            var cookies = Uri.TryCreate(_page.Url, UriKind.Absolute, out var u) && u.Scheme.StartsWith("http")
+                ? await _ctx.CookiesAsync(_page.Url) : Array.Empty<BrowserContextCookiesResult>();
+            if (cookies.Count == 0) sb.AppendLine("  (none)");
+            foreach (var c in cookies)
+                sb.AppendLine($"  {c.Name} = {c.Value}   ({c.Domain}{c.Path}{(c.HttpOnly ? ", HttpOnly" : "")}{(c.Secure ? ", Secure" : "")})");
+        }
+        catch (Exception e) { sb.AppendLine("  unavailable: " + e.Message); }
+        return sb.ToString();
+    }
+
+    /// Clears the current origin's storage, caches, service workers, IndexedDB and cookies, then reloads.
+    public async Task ClearSiteDataAsync()
+    {
+        if (_page == null || _ctx == null) return;
+        try
+        {
+            await _page.EvaluateAsync("""
+                async () => {
+                  try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}
+                  try { for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+                  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (_) {}
+                  try { for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); } catch (_) {}
+                }
+                """);
+            if (Uri.TryCreate(_page.Url, UriKind.Absolute, out var u) && u.Scheme.StartsWith("http"))
+                foreach (var c in await _ctx.CookiesAsync(_page.Url))
+                    await _ctx.ClearCookiesAsync(new BrowserContextClearCookiesOptions { Name = c.Name, Domain = c.Domain, Path = c.Path });
+        }
+        catch (Exception e) { Log?.Invoke("clear site data: " + e.Message); }
+        await ReloadAsync();
     }
 
     async Task InstallScriptsAsync()
