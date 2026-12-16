@@ -285,7 +285,8 @@ final class AgentController {
         }
         let doc = e.requests.last { $0.url.components(separatedBy: "#")[0] == wv.url?.absoluteString.components(separatedBy: "#")[0] && $0.time >= start.addingTimeInterval(-0.01) }
         var s = ok ? "Opened \(wv.url?.absoluteString ?? "the page")" : "Still loading \(wv.url?.absoluteString ?? "the page") after \(Int(timeout)) s"
-        if !e.facts.title.isEmpty { s += " “\(e.facts.title)”" }
+        // From the page itself: its report to the app (facts) can come later.
+        if let t = wv.title, !t.isEmpty { s += " “\(t)”" }
         if let d = doc, d.status > 0 { s += ", HTTP \(d.status)" }
         s += ", \(took) ms."
         if let d = NSAlert.open { s += "\nA dialog opened: \(d.summary) Use answer_dialog." }

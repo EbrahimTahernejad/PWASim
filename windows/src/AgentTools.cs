@@ -400,7 +400,10 @@ public sealed partial class MainWindow
         var requests = _engine.Requests();
         var doc = requests.LastOrDefault(r => r.Url.Split('#')[0] == page.Url.Split('#')[0] && r.Time >= start);
         var s = ok ? $"Opened {page.Url}" : $"Still loading {page.Url} after {(int)timeout} s";
-        if (_engine.CurrentFacts.Title.Length > 0) s += $" “{_engine.CurrentFacts.Title}”";
+        // From the page itself: its report to the app (CurrentFacts) can come later.
+        var title = _engine.CurrentFacts.Title;
+        if (Dialog.Current == null && ok) try { title = await InPage(page.TitleAsync(), 5); } catch (Exception e) when (e is PlaywrightException or AgentException) { }
+        if (title.Length > 0) s += $" “{title}”";
         if (doc is { Status: > 0 }) s += $", HTTP {doc.Status}";
         s += $", {took} ms.";
         if (Dialog.Current is { } d) s += $"\nA dialog opened: {d.Summary} Use answer_dialog.";
