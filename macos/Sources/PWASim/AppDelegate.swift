@@ -7,12 +7,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let catalog = CatalogLoader.load()
         sim = SimController(catalog: catalog)
         NSApp.mainMenu = buildMenu(catalog)
-        sim.window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // Started by an agent (`PWASim mcp`): show the window without taking the keyboard from the user.
+        if UserDefaults.standard.bool(forKey: "agentLaunch") { sim.window.orderFront(nil) } else {
+            sim.window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         DispatchQueue.main.async { self.sim.checkEngineLoaded() }
         // `-screenshotTo <folder>`: save one screenshot 3 s after launch (for docs and checks).
         if let dir = UserDefaults.standard.string(forKey: "screenshotTo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.sim.saveScreenshot(to: URL(fileURLWithPath: dir, isDirectory: true), named: "shot.png") }
+        }
+        if let dir = UserDefaults.standard.string(forKey: "agentGuideShot") {
+            MainActor.assumeIsolated { guide?.savePictures(to: URL(fileURLWithPath: dir)) }
+            NSApp.terminate(nil)
         }
         // `PWASim -selfTest YES [-quitAfterSelfTest YES]` (launch arguments are read as defaults).
         if UserDefaults.standard.bool(forKey: "selfTest") {
@@ -20,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             sim.runSelfTest(pause: pause > 0 ? pause : 2.5) { if UserDefaults.standard.bool(forKey: "quitAfterSelfTest") { NSApp.terminate(nil) } }
         }
     }
+
+    func applicationWillTerminate(_ notification: Notification) { sim?.agents.stop() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
@@ -118,6 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = top("Develop", [
             item("Show Web Inspector", #selector(inspector(_:)), "i", [.command, .option]),
             item("Run Posture Self-Test", #selector(selfTest(_:))),
+            .separator(),
+            item("Allow AI Agents (MCP)", #selector(toggleAgents(_:))),
+            item("Connect an AI Agent…", #selector(agentGuide(_:))),
         ])
 
         _ = top("Window", [
@@ -127,6 +139,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("Fit Screen", #selector(zoomMode(_:)), "4", tag: 3),
             .separator(),
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+        ])
+
+        NSApp.helpMenu = top("Help", [
+            item("Connect an AI Agent…", #selector(agentGuide(_:))),
+            item("PWASim on GitHub", #selector(readme(_:))),
         ])
         return main
     }
@@ -165,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         a.messageText = "Remove all downloaded WebKit engines?"
         a.informativeText = "They are moved to the Trash from \(EngineBoot.root.path). PWASim switches back to the system WebKit."
         a.addButton(withTitle: "Move to Trash"); a.addButton(withTitle: "Cancel")
-        a.beginSheetModal(for: sim.window) { r in
+        a.show(on: sim.window) { r in
             guard r == .alertFirstButtonReturn else { return }
             for e in self.sim.engines.catalog.engines where !e.isSystem {
                 if let rev = e.revision, EngineBoot.isInstalled(revision: rev) {
@@ -187,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let v = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 54)); v.addSubview(lat); v.addSubview(lon)
         a.accessoryView = v
         a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
-        a.beginSheetModal(for: sim.window) { r in
+        a.show(on: sim.window) { r in
             guard r == .alertFirstButtonReturn, let la = Double(lat.stringValue), let lo = Double(lon.stringValue),
                   abs(la) <= 90, abs(lo) <= 180 else { return }
             self.sim.location = SimLocation(name: "Custom", lat: la, lon: lo)
@@ -195,6 +212,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     @objc func sendPush(_ s: Any?) { sim.sendTestPush() }
     @objc func selfTest(_ s: Any?) { sim.runSelfTest() }
+    @objc func toggleAgents(_ s: Any?) {
+        AgentSocket.enabled.toggle()
+        MainActor.assumeIsolated { AgentSocket.enabled ? sim.agents.start() : sim.agents.stop() }
+    }
+    @MainActor private lazy var guide = AgentGuideWindow(agents: sim.agents)
+    @MainActor @objc func agentGuide(_ s: Any?) { guide?.show() }
+    @objc func readme(_ s: Any?) { NSWorkspace.shared.open(URL(string: "https://github.com/EbrahimTahernejad/PWASim#readme")!) }
     @objc func clearBadge(_ s: Any?) { sim.setBadge(0) }
     @objc func resetPermissions(_ s: Any?) { sim.resetPermissions() }
 
@@ -222,6 +246,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = sim.folded ? "Unfold" : "Fold"
             return sim.device.isFoldable
         case #selector(selectDevice(_:)): item.state = (item.representedObject as? String) == sim.device.id ? .on : .off
+        case #selector(toggleAgents(_:)):
+            item.state = AgentSocket.enabled ? (sim.agents.running ? .on : .mixed) : .off
+            item.toolTip = sim.agents.problem.map { "Not available: \($0)." }
         case #selector(toggleAppearance(_:)): item.state = sim.darkAppearance ? .on : .off
         case #selector(toggleTouch(_:)): item.state = sim.touchEmulation ? .on : .off
         case #selector(toggleClean(_:)): item.state = sim.cleanStatusBar ? .on : .off

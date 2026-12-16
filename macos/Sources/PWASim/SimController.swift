@@ -58,7 +58,8 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
     private var history: [String] = []
     private var currentURL: URL?
     private var programmaticResize = false
-    private var animating = false
+    private(set) var animating = false
+    let agents = AgentController()
     private let pad: CGFloat = 28
     private let defaults = UserDefaults.standard
 
@@ -101,6 +102,7 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
         push.onLog = { NSLog("PWASim: %@", $0) }
         push.start()
         location = (defaults.data(forKey: "location")).flatMap { try? JSONDecoder().decode(SimLocation.self, from: $0) }
+        MainActor.assumeIsolated { agents.attach(to: self) }
         engine.onNavigation = { [weak self] url, _ in self?.didNavigate(url) }
 
         applyAppearance()
@@ -176,6 +178,20 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
         let turns = left ? steps : -steps
         rotation = r
         transition(.rotate(turns: turns))
+    }
+
+    /// Physical rotations the screen that is showing can take.
+    var allowedRotations: [Int] {
+        let o = device.screens[device.screenKey(folded: folded)]!.orientations
+        return [0, 90, 180, 270].filter { device.allowedPhysical.contains($0) && o["\(device.webAngle(physical: $0, folded: folded))"] != nil }
+    }
+
+    /// Turn straight to a physical rotation from `allowedRotations`, the short way round.
+    func turn(to r: Int) {
+        guard r != rotation, !animating, allowedRotations.contains(r) else { return }
+        let steps = (r - rotation + 360) % 360 / 90
+        rotation = r
+        transition(.rotate(turns: steps == 3 ? -1 : steps))
     }
 
     func toggleFold() {
@@ -405,9 +421,9 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
     func windowDidChangeScreen(_ notification: Notification) {
         if zoomMode == .pixel || zoomMode == .physical { fitWindowToDevice(keepCenter: true, animate: false) }
     }
-    func windowWillClose(_ notification: Notification) { save(); saveWindowPosition(); NSApp.terminate(nil) }
+    func windowWillClose(_ notification: Notification) { MainActor.assumeIsolated { agents.stop() }; save(); saveWindowPosition(); NSApp.terminate(nil) }
 
-    private func updateSubtitle() {
+    func updateSubtitle() {
         let l = layout
         var parts: [String] = []
         if device.isFoldable { parts.append(l.screen.label) }
@@ -415,6 +431,7 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
         parts.append("\(Int(l.screenSize.width))×\(Int(l.screenSize.height))")
         parts.append(zoomMode == .custom ? "\(Int((zoom * 100).rounded()))%" : zoomMode.title)
         parts.append(engines.active.isSystem ? "System WebKit" : engines.active.label)
+        if let a = MainActor.assumeIsolated({ agents.activeClient }) { parts.append("Agent: \(a)") }
         window.subtitle = parts.joined(separator: " · ")
     }
 
@@ -537,19 +554,37 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
 
     func saveScreenshot(to folder: URL? = nil, named: String? = nil) {
         guard let l = deviceView.layout else { return }
+        captureScreen { [weak self] png, _ in
+            guard let self, let png else { return }
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            let name = named ?? "PWASim \(self.device.name) \(l.screen.label) \(f.string(from: Date())).png"
+            let dir = folder ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!
+            try? png.write(to: dir.appendingPathComponent(name))
+            if folder == nil { NSSound(named: "Grab")?.play(); self.flash() }
+        }
+    }
+
+    /// The device screen as PNG, with its pixel size. `outScale`: pixels per point (the device's own
+    /// when nil). `pageOnly` leaves out the status bar, cut-out and rounded corners.
+    func captureScreen(outScale: CGFloat? = nil, pageOnly: Bool = false, _ done: @escaping (Data?, CGSize) -> Void) {
+        guard let l = deviceView.layout else { return done(nil, .zero) }
         let cfg = WKSnapshotConfiguration()
         let backing = window.backingScaleFactor
         let scale = CGFloat(device.scale)
         let webRect = deviceView.webViewRect
         cfg.snapshotWidth = NSNumber(value: Double(webRect.width * scale / backing))
         engine.webView.takeSnapshot(with: cfg) { [weak self] image, _ in
-            guard let self, let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-            let W = Int(l.screenSize.width * scale), H = Int(l.screenSize.height * scale)
+            guard let self, let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return done(nil, .zero) }
+            let out = outScale ?? scale
+            let area = pageOnly ? webRect : CGRect(origin: .zero, size: l.screenSize)
+            let W = Int((area.width * out).rounded()), H = Int((area.height * out).rounded())
             guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-            ctx.translateBy(x: 0, y: CGFloat(H)); ctx.scaleBy(x: scale, y: -scale)   // y-down, points
+                                      space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return done(nil, .zero) }
+            ctx.interpolationQuality = .high
+            ctx.translateBy(x: 0, y: CGFloat(H)); ctx.scaleBy(x: out, y: -out)   // y-down, points
+            ctx.translateBy(x: -area.minX, y: -area.minY)
             ctx.saveGState()
-            ctx.addPath(ContinuousCorner.path(CGRect(origin: .zero, size: l.screenSize), l.screenCorners)); ctx.clip()
+            if !pageOnly { ctx.addPath(ContinuousCorner.path(CGRect(origin: .zero, size: l.screenSize), l.screenCorners)); ctx.clip() }
             ctx.setFillColor(NSColor.black.cgColor); ctx.fill(CGRect(origin: .zero, size: l.screenSize))
             ctx.saveGState()
             ctx.translateBy(x: webRect.minX, y: webRect.maxY); ctx.scaleBy(x: 1, y: -1)
@@ -559,21 +594,14 @@ final class SimController: NSObject, NSWindowDelegate, NSToolbarDelegate, NSComb
             // A fresh overlay for exactly this layout: the live one sits in the animated rotor's tree.
             let fresh = OverlayView(frame: CGRect(origin: .zero, size: l.bodySize))
             fresh.render(l, style: self.deviceView.style, webViewRect: webRect)
-            if let screenLayer = fresh.root.sublayers?.first(where: { $0.frame == l.screenRect }) {
+            if !pageOnly, let screenLayer = fresh.root.sublayers?.first(where: { $0.frame == l.screenRect }) {
                 ctx.saveGState()
                 screenLayer.render(in: ctx)
                 ctx.restoreGState()
             }
             ctx.restoreGState()
-            guard let out = ctx.makeImage() else { return }
-            let rep = NSBitmapImageRep(cgImage: out)
-            guard let png = rep.representation(using: .png, properties: [:]) else { return }
-            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-            let name = named ?? "PWASim \(self.device.name) \(l.screen.label) \(f.string(from: Date())).png"
-            let dir = folder ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!
-            let url = dir.appendingPathComponent(name)
-            try? png.write(to: url)
-            if folder == nil { NSSound(named: "Grab")?.play(); self.flash() }
+            guard let made = ctx.makeImage() else { return done(nil, .zero) }
+            done(NSBitmapImageRep(cgImage: made).representation(using: .png, properties: [:]), CGSize(width: W, height: H))
         }
     }
 

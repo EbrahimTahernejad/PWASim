@@ -1,0 +1,63 @@
+{
+  "title": "Connect an AI Agent",
+  "intro": "Claude, Codex and other agents can open your app here, tap and type like a person, take screenshots, and read the console and network. Pick your agent and set it up once.",
+  "clients": [
+    {
+      "name": "Claude Code",
+      "steps": [
+        { "text": "Run this in a terminal. It adds PWASim to all your projects.", "code": "claude mcp add --scope user pwasim -- {exeQuoted} mcp" },
+        { "text": "Start a new Claude Code session and type /mcp. PWASim should be listed as connected." }
+      ]
+    },
+    {
+      "name": "Codex",
+      "steps": [
+        { "text": "Run this in a terminal. The Codex CLI, IDE extension and ChatGPT desktop app share this setting.", "code": "codex mcp add pwasim -- {exeQuoted} mcp" },
+        { "text": "Start a new Codex session and type /mcp. In the desktop app or the IDE extension, restart it first." }
+      ]
+    },
+    {
+      "name": "Claude Desktop",
+      "steps": [
+        { "text": "Open Settings, then Developer, then Edit Config. It opens this file:", "code": "{claudeDesktopConfig}" },
+        { "text": "Add PWASim and save. If the file already has “mcpServers”, add only the “pwasim” part inside it.", "code": "{json}" },
+        { "text": "Quit Claude Desktop completely and open it again." }
+      ]
+    },
+    {
+      "name": "Cursor",
+      "steps": [
+        { "text": "Open this file, or create it:", "code": "{home}/.cursor/mcp.json" },
+        { "text": "Add PWASim and save. If the file already has “mcpServers”, add only the “pwasim” part inside it.", "code": "{json}" },
+        { "text": "In Cursor Settings, open Tools & MCPs and check that pwasim is on." }
+      ]
+    },
+    {
+      "name": "VS Code",
+      "steps": [
+        { "text": "For GitHub Copilot’s agent, open this file, or create it:", "code": "{home}/.copilot/mcp-config.json" },
+        { "text": "Add PWASim and save. If the file already has “mcpServers”, add only the “pwasim” part inside it.", "code": "{jsonCopilot}" },
+        { "text": "Run “MCP: List Servers” from the Command Palette to check it." }
+      ]
+    },
+    {
+      "name": "Other",
+      "steps": [
+        { "text": "Any client that runs local (stdio) MCP servers works. Most take this form:", "code": "{json}" },
+        { "text": "If it asks for a command and arguments instead, the command is this, with the single argument “mcp”:", "code": "{exe}" }
+      ]
+    }
+  ],
+  "tryTitle": "Then ask it something like",
+  "prompts": [
+    "Open localhost:3000 in PWASim on an iPhone 17e and check it’s a good PWA. Fix what fails.",
+    "In PWASim, sign up as a new user and tell me where the flow is confusing. Take screenshots.",
+    "Use PWASim to check every page in dark mode, folded and unfolded, for content under the status bar.",
+    "The checkout button does nothing on iPhone. Reproduce it in PWASim, read the console and fix it."
+  ],
+  "notes": [
+    "PWASim opens by itself when an agent needs it, without taking your keyboard. The window title shows which agent is using it.",
+    "Agents see and control only the page inside PWASim, as whoever is signed in there. Use test accounts for anything that matters.",
+    "Only programs running as you on this computer can connect. Nothing is opened to the network. Turn it off here or in the Develop menu."
+  ]
+}

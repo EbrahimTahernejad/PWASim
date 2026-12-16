@@ -35,7 +35,7 @@ extension SimController {
             let a = NSAlert()
             a.messageText = "No \(spec.label) engine for this Mac"
             a.informativeText = "WebKit r\(spec.revision!) was only built for older macOS versions than this one can run (\(spec.builds?.joined(separator: ", ") ?? "none"))."
-            a.beginSheetModal(for: window)
+            a.show(on: window)
             return
         }
         engines.fetchSize(spec) { [weak self] size in
@@ -46,7 +46,7 @@ extension SimController {
             a.informativeText = "WebKit r\(spec.revision!), the build for \(build) (\(mb)), from Playwright's WebKit mirror (cdn.playwright.dev). It's stored in ~/Library/Application Support/PWASim/engines and PWASim restarts on it.\n\n\(spec.landmark ?? "")"
             a.addButton(withTitle: "Download")
             a.addButton(withTitle: "Cancel")
-            a.beginSheetModal(for: self.window) { r in
+            a.show(on: self.window) { r in
                 if r == .alertFirstButtonReturn { self.download(spec) }
             }
         }
@@ -71,15 +71,20 @@ extension SimController {
             case .failure(let e):
                 let a = NSAlert(error: e)
                 a.messageText = "The \(spec.label) engine couldn't be installed"
-                a.beginSheetModal(for: self.window)
+                a.show(on: self.window)
             }
         })
     }
 
-    private func relaunch(on spec: EngineSpec) {
+    func relaunch(on spec: EngineSpec) {
+        MainActor.assumeIsolated { agents.stop() }
         UserDefaults.standard.set(spec.id, forKey: EngineBoot.defaultsKey)
         windowWillCloseSave()
-        EngineBoot.exec(engineID: spec.id, revision: spec.revision)
+        // Keep the agent's way in, and stay in the background if an agent is at work.
+        var args: [String] = []
+        if let s = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["mcpSocket"] as? String { args += ["-mcpSocket", s] }
+        if MainActor.assumeIsolated({ agents.activeClient }) != nil { args += ["-agentLaunch", "YES"] }
+        EngineBoot.exec(engineID: spec.id, revision: spec.revision, arguments: args)
     }
 
     /// After launch: tell the user if DYLD didn't take and the page is on another engine.
@@ -88,7 +93,7 @@ extension SimController {
         let a = NSAlert()
         a.messageText = "The \(engines.active.label) engine didn't load"
         a.informativeText = "PWASim asked for WebKit r\(engines.active.revision ?? 0) but macOS loaded \(engines.loadedFrameworkPath) (\(engines.loadedWebKitVersion)). Pages are running on that WebKit instead."
-        a.beginSheetModal(for: window)
+        a.show(on: window)
     }
 
     // MARK: messages from the page
@@ -143,7 +148,7 @@ extension SimController {
             a.addButton(withTitle: "Allow While Using App")
             a.addButton(withTitle: "Allow Once")
             a.addButton(withTitle: "Don’t Allow")
-            a.beginSheetModal(for: window) { r in
+            a.show(on: window) { r in
                 switch r {
                 case .alertFirstButtonReturn: done("granted", true)
                 case .alertSecondButtonReturn: done("granted", false)
@@ -155,7 +160,7 @@ extension SimController {
             a.informativeText = "Notifications may include alerts, sounds and icon badges."
             a.addButton(withTitle: "Allow")
             a.addButton(withTitle: "Don’t Allow")
-            a.beginSheetModal(for: window) { r in done(r == .alertFirstButtonReturn ? "granted" : "denied", true) }
+            a.show(on: window) { r in done(r == .alertFirstButtonReturn ? "granted" : "denied", true) }
         }
     }
 
@@ -205,7 +210,7 @@ extension SimController {
         a.accessoryView = scroll
         a.addButton(withTitle: "Send")
         a.addButton(withTitle: "Cancel")
-        a.beginSheetModal(for: window) { r in
+        a.show(on: window) { r in
             guard r == .alertFirstButtonReturn else { return }
             self.handlePush(origin: origin, data: Data(tv.string.utf8))
         }

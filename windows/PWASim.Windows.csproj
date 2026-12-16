@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>PWASim</AssemblyName>
     <RootNamespace>PWASim</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -24,7 +24,7 @@
 
   <!-- Shared with the macOS app: device data, engines, injected runtime, test page. -->
   <ItemGroup>
-    <Content Include="..\shared\devices.json;..\shared\engines.json;..\shared\runtime\pwasim-runtime.js;..\shared\runtime\pwasim-apis.js"
+    <Content Include="..\shared\devices.json;..\shared\engines.json;..\shared\mcp-tools.json;..\shared\agent-guides.json;..\shared\runtime\pwasim-runtime.js;..\shared\runtime\pwasim-apis.js;..\shared\runtime\pwasim-agent.js"
              LinkBase="Resources" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\testpage\**\*" LinkBase="Resources\testpage" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

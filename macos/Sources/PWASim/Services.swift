@@ -245,10 +245,12 @@ extension Data {
 
 final class BannerView: NSView {
     var onClick: (() -> Void)?
+    let title: String, body: String
     private var hideTimer: Timer?
     override var isFlipped: Bool { true }
 
     init(app: String, title: String, body: String, tint: NSColor, dark: Bool) {
+        self.title = title; self.body = body
         super.init(frame: .zero)
         wantsLayer = true
         let fx = NSVisualEffectView()
@@ -309,5 +311,6 @@ final class BannerView: NSView {
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; animator().alphaValue = 0 }, completionHandler: { self.removeFromSuperview() })
     }
 
-    override func mouseDown(with event: NSEvent) { onClick?(); dismiss() }
+    override func mouseDown(with event: NSEvent) { tap() }
+    func tap() { onClick?(); dismiss() }
 }

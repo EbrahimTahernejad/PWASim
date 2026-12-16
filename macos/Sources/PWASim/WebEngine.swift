@@ -93,6 +93,20 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
     private(set) var spiStatus: [String: Bool] = [:]
     private var lastURL: URL?
 
+    // What agents read (AgentTools.swift, docs/mcp.md).
+    struct LogEntry { let time: Date, level: String, text: String, source: String }
+    struct NetEntry { let id: UInt64, time: Date, method: String, url: String, type: Int; var status = 0, error: String?, end: Date? }
+    private(set) var logs: [LogEntry] = []       // from the agent script's console capture
+    private(set) var rawLogs: [LogEntry] = []    // from WebKit itself: first argument only, no level
+    private(set) var requests: [NetEntry] = []
+    private(set) var pageStart = Date.distantPast   // when the current page's navigation began
+    private var navigationStart = Date.distantPast
+    private(set) var settled = 0                 // navigations that finished or failed
+    private(set) var loadError: String?
+    private var pendingError: String?            // survives the load of the error page
+    private(set) var agentActive = false
+    private lazy var agentSource = Resources.url("pwasim-agent", "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+
     override init() {
         let url = Resources.url("pwasim-runtime", "js")
         runtimeSource = url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
@@ -111,6 +125,7 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
             if cfg.responds(to: sel) { cfg.perform(sel, with: manifest); spiStatus["WKWebViewConfiguration._setApplicationManifest:"] = true }
         } else { spiStatus["WKWebViewConfiguration._setApplicationManifest:"] = false }
         cfg.preferences.isElementFullscreenEnabled = false
+        spiStatus["WKWebViewConfiguration._setShouldSendConsoleLogsToUIProcessForTesting:"] = WebKitSPI.setBool(cfg, "_setShouldSendConsoleLogsToUIProcessForTesting:", true)
         cfg.mediaTypesRequiringUserActionForPlayback = .all
         let ucc = cfg.userContentController
         ucc.add(self, name: "pwasim")
@@ -124,6 +139,9 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
         wv.allowsMagnification = false
         wv.underPageBackgroundColor = .black
         webView = wv
+        let loads = Selector(("_setResourceLoadDelegate:"))
+        spiStatus["WKWebView._setResourceLoadDelegate:"] = wv.responds(to: loads)
+        if wv.responds(to: loads) { wv.perform(loads, with: self) }
         installScripts()
     }
 
@@ -131,7 +149,51 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
         let ucc = webView.configuration.userContentController
         ucc.removeAllUserScripts()
         let initial = "window.__pwasimInitial = \(state.json);"
-        ucc.addUserScript(WKUserScript(source: initial + "\n" + runtimeSource + "\n" + apisSource, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        ucc.addUserScript(WKUserScript(source: initial + "\n" + runtimeSource + "\n" + apisSource + (agentActive ? "\n" + agentBoot : ""), injectionTime: .atDocumentStart, forMainFrameOnly: false))
+    }
+
+    // MARK: agents
+
+    private var agentBoot: String { "if (!window.__pwasimAgent) {\n\(agentSource)\nwindow.__pwasimAgent.capture(); }" }
+
+    /// The first tool call: put the agent script in this page and every later one, and keep the page
+    /// running at full speed while its window is covered.
+    func activateAgent() {
+        guard !agentActive else { return }
+        agentActive = true
+        installScripts()
+        webView.evaluateJavaScript(agentBoot + "; 1", completionHandler: nil)
+        WebKitSPI.setBool(webView, "_setWindowOcclusionDetectionEnabled:", false)
+    }
+
+    func clearLogs() { logs = []; rawLogs = [] }
+
+    @objc(_webView:didReceiveConsoleLogForTesting:)
+    func consoleLog(_ webView: WKWebView, text: NSString) {
+        rawLogs.append(LogEntry(time: Date(), level: "browser", text: text as String, source: ""))
+        if rawLogs.count > 1000 { rawLogs.removeFirst(200) }
+    }
+
+    // _WKResourceLoadDelegate (SPI): every request the page makes.
+    @objc(webView:resourceLoad:didSendRequest:)
+    func resourceSent(_ webView: WKWebView, load: NSObject, request: NSURLRequest) {
+        guard let id = (load.value(forKey: "resourceLoadID") as? NSNumber)?.uint64Value else { return }
+        if let i = requests.lastIndex(where: { $0.id == id && $0.end == nil }) { requests[i].end = Date() }   // a redirect's next leg
+        let type = (load.value(forKey: "resourceType") as? NSNumber)?.intValue ?? -1
+        requests.append(NetEntry(id: id, time: Date(), method: request.httpMethod ?? "GET", url: request.url?.absoluteString ?? "", type: type))
+        if requests.count > 1000 { requests.removeFirst(200) }
+    }
+    @objc(webView:resourceLoad:didReceiveResponse:)
+    func resourceResponse(_ webView: WKWebView, load: NSObject, response: URLResponse) {
+        guard let id = (load.value(forKey: "resourceLoadID") as? NSNumber)?.uint64Value, let i = requests.lastIndex(where: { $0.id == id }) else { return }
+        requests[i].status = (response as? HTTPURLResponse)?.statusCode ?? 200
+    }
+    @objc(webView:resourceLoad:didCompleteWithError:response:)
+    func resourceDone(_ webView: WKWebView, load: NSObject, error: NSError?, response: URLResponse?) {
+        guard let id = (load.value(forKey: "resourceLoadID") as? NSNumber)?.uint64Value, let i = requests.lastIndex(where: { $0.id == id }) else { return }
+        requests[i].end = Date()
+        requests[i].error = error?.localizedDescription
+        if requests[i].status == 0, let h = response as? HTTPURLResponse { requests[i].status = h.statusCode }
     }
 
     // MARK: device + state
@@ -198,6 +260,11 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any] else { return }
+        if body["type"] as? String == "agentLog" {
+            logs.append(LogEntry(time: Date(), level: body["level"] as? String ?? "log", text: body["text"] as? String ?? "", source: body["source"] as? String ?? ""))
+            if logs.count > 1000 { logs.removeFirst(200) }
+            return
+        }
         if body["type"] as? String != "page" { onMessage?(body); return }
         guard message.frameInfo.isMainFrame else { return }
         var f = PageFacts()
@@ -232,19 +299,25 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         facts = PageFacts()
+        navigationStart = Date()
+        loadError = pendingError
+        pendingError = nil
         onLoadingChanged?(true)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        pageStart = navigationStart
         onNavigation?(webView.url, webView.title ?? "")
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        settled += 1
         onLoadingChanged?(false)
         onNavigation?(webView.url, webView.title ?? "")
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        settled += 1
         onLoadingChanged?(false)
     }
 
@@ -252,6 +325,9 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
         onLoadingChanged?(false)
         let e = error as NSError
         if e.code == NSURLErrorCancelled { return }
+        pendingError = e.localizedDescription
+        loadError = pendingError
+        settled += 1
         let html = """
         <!doctype html><meta name=viewport content="width=device-width,viewport-fit=cover">
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -298,7 +374,7 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
     }
 
     private func present(_ alert: NSAlert, _ done: @escaping (NSApplication.ModalResponse) -> Void) {
-        if let w = webView.window { alert.beginSheetModal(for: w, completionHandler: done) } else { done(alert.runModal()) }
+        if let w = webView.window { alert.show(on: w, done) } else { done(alert.runModal()) }
     }
 
     func showInspector() {
