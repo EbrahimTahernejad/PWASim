@@ -279,6 +279,10 @@ final class AgentController {
         let took = Int(Date().timeIntervalSince(start) * 1000)
         await pause(0.3)
         if let err = e.loadError { throw AgentError("Couldn't open \(str(a, "url") ?? "the page"): \(err)") }
+        // macOS 26's WebKit does this for ports browsers block (9, 25, 6000…), without reporting an error.
+        if let u = str(a, "url"), !u.hasPrefix("about:"), ok, !wv.isLoading, wv.url?.absoluteString ?? "about:blank" == "about:blank" {
+            throw AgentError("Couldn't open \(u): WebKit showed an empty page instead and gave no reason. It does that for ports browsers block, such as 6000.")
+        }
         let doc = e.requests.last { $0.url.components(separatedBy: "#")[0] == wv.url?.absoluteString.components(separatedBy: "#")[0] && $0.time >= start.addingTimeInterval(-0.01) }
         var s = ok ? "Opened \(wv.url?.absoluteString ?? "the page")" : "Still loading \(wv.url?.absoluteString ?? "the page") after \(Int(timeout)) s"
         if !e.facts.title.isEmpty { s += " “\(e.facts.title)”" }
