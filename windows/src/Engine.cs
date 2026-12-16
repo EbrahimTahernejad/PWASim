@@ -44,6 +44,20 @@ public sealed record ConsoleLine(DateTime Time, string Level, string Text, strin
 /// One finished or failed request. Status is 0 when it failed (Note holds the reason).
 public sealed record NetLine(DateTime Time, string Method, string Url, string Type, int Status, string Note, double Ms);
 
+/// What agents read (AgentTools.cs, docs/mcp.md).
+public sealed record LogEntry(DateTime Time, string Level, string Text, string Source);
+public sealed class NetEntry
+{
+    public DateTime Time { get; init; }
+    public string Method { get; init; } = "";
+    public string Url { get; init; } = "";
+    public string Type { get; init; } = "";
+    public int Status { get; set; }
+    public string? Error { get; set; }
+    public DateTime? End { get; set; }
+    public bool Failed => Error != null || Status >= 400;
+}
+
 public sealed record PageFacts(string? StatusBarStyle, string? ThemeColor, string? Background, bool ViewportFitCover, string Title);
 
 /// Hosts one page in Playwright's WebKit build, headless, and streams it as JPEG frames.
@@ -55,7 +69,7 @@ public sealed class Engine : IAsyncDisposable
     IBrowserContext? _ctx;
     IPage? _page;
     IAsyncDisposable? _initScript;
-    readonly string _runtime, _apis;
+    readonly string _runtime, _apis, _agent;
     readonly string _profileDir;
     PageState _state = new();
     string _userAgent = "";
@@ -83,7 +97,101 @@ public sealed class Engine : IAsyncDisposable
         _profileDir = profileDir;
         _runtime = File.ReadAllText(Res.Path("pwasim-runtime.js") ?? throw new FileNotFoundException("pwasim-runtime.js"));
         _apis = File.ReadAllText(Res.Path("pwasim-apis.js") ?? throw new FileNotFoundException("pwasim-apis.js"));
+        _agent = File.ReadAllText(Res.Path("pwasim-agent.js") ?? throw new FileNotFoundException("pwasim-agent.js"));
     }
+
+    // ------------------------------------------------------------------ agents
+
+    readonly object _logLock = new();
+    readonly List<LogEntry> _logs = new(), _rawLogs = new();   // page script's capture; WebKit's own feed
+    readonly List<NetEntry> _requests = new();
+    DateTime _navigationStart = DateTime.MinValue;
+    public DateTime PageStart { get; private set; } = DateTime.MinValue;   // when the current page's navigation began
+    public int Settled { get; private set; }                               // navigations that finished or failed
+    public bool Loading { get; private set; }
+    public string? LoadError { get; private set; }
+    public bool AgentActive { get; private set; }
+    public bool Dark { get; private set; }
+    public IPage? Page => _page;
+    /// alert(), confirm(), prompt() and "Leave this page?" from the page.
+    public Func<IDialog, Task>? PageDialog;
+
+    public (LogEntry[] Page, LogEntry[] Raw) Logs() { lock (_logLock) return (_logs.ToArray(), _rawLogs.ToArray()); }
+    public NetEntry[] Requests() { lock (_logLock) return _requests.ToArray(); }
+    public void ClearLogs() { lock (_logLock) { _logs.Clear(); _rawLogs.Clear(); } }
+
+    static void Keep<T>(List<T> l, T x) { l.Add(x); if (l.Count > 1000) l.RemoveRange(0, 200); }
+
+    string AgentBoot => $"if (!window.__pwasimAgent) {{\n{_agent}\nwindow.__pwasimAgent.capture(); }}";
+
+    /// The first tool call: put the agent script in this page and every later one.
+    public async Task ActivateAgentAsync()
+    {
+        if (AgentActive) return;
+        AgentActive = true;
+        await InstallScriptsAsync();
+        if (_page != null) try { await _page.EvaluateAsync($"() => {{ {AgentBoot} }}"); } catch (PlaywrightException e) { Log?.Invoke(e.Message); }
+    }
+
+    public async Task SetDarkAsync(bool dark)
+    {
+        Dark = dark;
+        if (_page != null) try { await _page.EmulateMediaAsync(new PageEmulateMediaOptions { ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light }); } catch (PlaywrightException e) { Log?.Invoke(e.Message); }
+    }
+
+    void WireAgent(IPage page)
+    {
+        var entries = new System.Collections.Concurrent.ConcurrentDictionary<IRequest, NetEntry>();
+        page.Console += (_, m) => { lock (_logLock) Keep(_rawLogs, new(DateTime.Now, m.Type, m.Text, m.Location)); };
+        page.PageError += (_, err) => { lock (_logLock) Keep(_rawLogs, new(DateTime.Now, "error", err, "")); };
+        page.Request += (_, r) =>
+        {
+            var e = new NetEntry { Time = DateTime.Now, Method = r.Method, Url = r.Url, Type = r.ResourceType };
+            entries[r] = e;
+            lock (_logLock) Keep(_requests, e);
+            if (IsMain(page, r)) { _navigationStart = e.Time; Loading = true; LoadError = null; }
+        };
+        page.RequestFinished += (_, r) =>
+        {
+            if (!entries.TryRemove(r, out var e)) return;
+            e.Status = r.ExistingResponse?.Status ?? 0;
+            e.End = DateTime.Now;
+        };
+        page.RequestFailed += (_, r) =>
+        {
+            if (!entries.TryRemove(r, out var e)) return;
+            e.Error = r.Failure ?? "failed";
+            e.End = DateTime.Now;
+            // An older navigation that a newer one replaced also fails: not worth reporting.
+            if (IsMain(page, r) && e.Time == _navigationStart) { LoadError = e.Error; Loading = false; Settled++; }
+        };
+        page.FrameNavigated += (_, f) => { if (f == page.MainFrame) PageStart = _navigationStart; };
+        page.Load += (_, _) => { Loading = false; Settled++; };
+        page.Dialog += (_, d) => _ = AnswerAsync(d);
+    }
+
+    static bool IsMain(IPage page, IRequest r)
+    {
+        try { return r.IsNavigationRequest && r.Frame == page.MainFrame; } catch (PlaywrightException) { return false; }   // a service worker's own request
+    }
+
+    async Task AnswerAsync(IDialog d)
+    {
+        try { if (PageDialog != null) await PageDialog(d); else await d.DismissAsync(); }
+        catch (Exception e) { Log?.Invoke(e.Message); }
+    }
+
+    /// One input step, in order after everything queued before it.
+    public Task InputAsync(Func<IPage, Task> f)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_page == null) done.SetException(new InvalidOperationException("No page."));
+        else Enqueue(async p => { try { await f(p); done.TrySetResult(); } catch (Exception e) { done.TrySetException(e); } });
+        return done.Task;
+    }
+
+    public async Task<IReadOnlyList<BrowserContextCookiesResult>> CookiesAsync() =>
+        _ctx != null && _page != null ? await _ctx.CookiesAsync(_page.Url) : Array.Empty<BrowserContextCookiesResult>();
 
     /// Downloads Playwright's WebKit the first time (about 66 MB on Windows). Returns the exit code.
     public static int EnsureBrowser() => Microsoft.Playwright.Program.Main(new[] { "install", "webkit" });
@@ -121,6 +229,8 @@ public sealed class Engine : IAsyncDisposable
             Navigated?.Invoke(f.Url, "");
         };
         WireDevTools(_page);
+        WireAgent(_page);
+        if (Dark) await SetDarkAsync(true);
         _page.Load += async (_, p) =>
         {
             try { Navigated?.Invoke(p.Url, await p.TitleAsync()); } catch { }
@@ -278,7 +388,7 @@ public sealed class Engine : IAsyncDisposable
     {
         if (_ctx == null) return;
         if (_initScript != null) { try { await _initScript.DisposeAsync(); } catch { } }
-        var script = $"window.__pwasimInitial = {_state.Json()};\n{HostShim}\n{_runtime}\n{_apis}";
+        var script = $"window.__pwasimInitial = {_state.Json()};\n{HostShim}\n{_runtime}\n{_apis}{(AgentActive ? "\n" + AgentBoot : "")}";
         _initScript = await _ctx.AddInitScriptAsync(script);
     }
 
@@ -324,6 +434,11 @@ public sealed class Engine : IAsyncDisposable
                     var f = new PageFacts(S("statusBarStyle"), S("themeColor"), S("background"),
                         body.TryGetProperty("viewportFitCover", out var vf) && vf.ValueKind == JsonValueKind.True, S("title") ?? "");
                     if (f != CurrentFacts) { CurrentFacts = f; Facts?.Invoke(f); }
+                }
+                else if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("type", out var lt) && lt.GetString() == "agentLog")
+                {
+                    string L(string n) => body.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                    lock (_logLock) Keep(_logs, new(DateTime.Now, L("level"), L("text"), L("source")));
                 }
                 else Message?.Invoke(body);
                 break;
@@ -371,8 +486,18 @@ public sealed class Engine : IAsyncDisposable
     public async Task LoadAsync(string url)
     {
         if (_page == null) return;
+        LoadError = null;
+        Loading = true;
         try { await _page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.Commit, Timeout = 30000 }); }
-        catch (PlaywrightException e) { await ShowErrorAsync(url, e.Message); }
+        catch (PlaywrightException e)
+        {
+            if (e.Message.Contains("interrupted by another navigation")) return;   // the user or the page went on
+            await ShowErrorAsync(url, e.Message);
+            LoadError = e.Message.Split('\n')[0];
+            Loading = false;
+            Settled++;
+        }
+        catch (TimeoutException e) { await ShowErrorAsync(url, e.Message); LoadError = e.Message.Split('\n')[0]; Loading = false; Settled++; }
     }
 
     public async Task ReloadAsync()

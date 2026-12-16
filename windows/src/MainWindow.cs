@@ -13,7 +13,7 @@ namespace PWASim;
 public enum ZoomMode { Fit, Point, Pixel }
 
 /// The PWASim window. Port of macos/Sources/PWASim/SimController.swift (+Services).
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     readonly Catalog _catalog;
     readonly Settings _settings;
@@ -30,6 +30,7 @@ public sealed class MainWindow : Window
     ZoomMode _zoom;
     int _badge;
     bool _started;
+    Task _applied = Task.CompletedTask;    // the last posture or state change on its way to the page
 
     public MainWindow(Args args)
     {
@@ -58,8 +59,10 @@ public sealed class MainWindow : Window
         WireEngine();
         AddShortcuts();
         ApplyDevice(0, restartEngine: false);
+        if (args.Bool("agentLaunch") == true) ShowActivated = false;   // started by an agent: leave the keyboard with the user
         Opened += async (_, _) => await StartAsync();
-        Closing += (_, _) => { SaveSettings(); _devTools?.Close(); };
+        Closing += (_, _) => { _agents?.Stop(); SaveSettings(); _devTools?.Close(); _guide?.Close(); };
+        StartAgents();
     }
 
     DeviceLayout Layout => new(_device, _device.ScreenKey(_folded), _device.WebAngle(_rotation, _folded));
@@ -156,6 +159,8 @@ public sealed class MainWindow : Window
         device.Items.Add(new Separator());
         device.Items.Add(Item("Clean Status Bar (9:41)", () => { _settings.CleanStatusBar = !_settings.CleanStatusBar; RefreshChrome(); }));
         device.Items.Add(Item("Show Safe Areas", () => { _settings.ShowSafeAreas = !_settings.ShowSafeAreas; RefreshChrome(); }, "Ctrl+Shift+A"));
+        device.Items.Add(Item("Dark Appearance", () => _ = SetDarkAsync(!_settings.DarkMode)));
+        device.Items.Add(Item("Touch Emulation", () => _ = SetTouchAsync(!(_settings.Touch ?? true))));
 
         var view = new MenuItem { Header = "_View" };
         view.Items.Add(Item("Fit Window", () => SetZoom(ZoomMode.Fit), "Ctrl+D4"));
@@ -166,9 +171,19 @@ public sealed class MainWindow : Window
         dev.Items.Add(Item("Dev Tools", ShowDevTools, "F12"));
         dev.Items.Add(new Separator());
         dev.Items.Add(Item("Run Posture Self-Test", () => RunSelfTest(2.5, null)));
+        dev.Items.Add(new Separator());
+        var allow = Item("Allow AI Agents (MCP)", ToggleAgents);
+        allow.ToggleType = MenuItemToggleType.CheckBox;
+        dev.Items.Add(allow);
+        dev.Items.Add(Item("Connect an AI Agent…", ShowGuide));
+        dev.SubmenuOpened += (_, _) => allow.IsChecked = _settings.AllowAgents ?? true;
+
+        var help = new MenuItem { Header = "_Help" };
+        help.Items.Add(Item("Connect an AI Agent…", ShowGuide));
+        help.Items.Add(Item("PWASim on GitHub", () => _ = Launcher.LaunchUriAsync(new Uri("https://github.com/EbrahimTahernejad/PWASim#readme"))));
 
         var m = new Menu();
-        m.Items.Add(file); m.Items.Add(device); m.Items.Add(view); m.Items.Add(dev);
+        m.Items.Add(file); m.Items.Add(device); m.Items.Add(view); m.Items.Add(dev); m.Items.Add(help);
         return m;
     }
 
@@ -235,6 +250,7 @@ public sealed class MainWindow : Window
         _view.PageWheel += _engine.Wheel;
         _view.PageText += _engine.InsertText;
         _view.PageKey += _engine.Press;
+        _engine.PageDialog = d => Dispatcher.UIThread.InvokeAsync(() => PageDialogAsync(d));
         _view.BannerClicked += b => { if (b.Navigate != null) _ = OpenAsync(b.Navigate); };
     }
 
@@ -245,17 +261,18 @@ public sealed class MainWindow : Window
         _url.Text = url;
         _status.Text = "Preparing WebKit (the first run downloads it)…";
         var code = await Task.Run(Engine.EnsureBrowser);
-        if (code != 0) { _status.Text = $"Couldn't install Playwright's WebKit (exit {code})."; return; }
+        if (code != 0) { _status.Text = _startError = $"Couldn't install Playwright's WebKit (exit {code})."; return; }
         try
         {
             var l = Layout;
+            await _engine.SetDarkAsync(_settings.DarkMode);
             await _engine.StartAsync(_device, ContentSize(l), State(l), url);
             _started = true;
             UpdateTitle();
         }
         catch (Exception e)
         {
-            _status.Text = "WebKit failed to start: " + e.Message.Split('\n')[0];
+            _status.Text = _startError = "WebKit failed to start: " + e.Message.Split('\n')[0];
             Console.Error.WriteLine(e);
             return;
         }
@@ -263,6 +280,8 @@ public sealed class MainWindow : Window
             RunSelfTest(_args.Double("selfTestPause") ?? 2.5, () => { if (_args.Bool("quitAfterSelfTest") == true) Close(); });
         else if (_args.Get("screenshotTo") is { } dir)
             DispatcherTimer.RunOnce(() => _ = SaveScreenshotAsync(dir, "shot.png"), TimeSpan.FromSeconds(3));
+        else if (_args.Get("agentGuideShot") is { } shots)
+            _ = GuidePicturesAsync(shots);
         else if (_args.Get("devToolsTest") is { } report)
             _ = DevToolsTestAsync(report);
     }
@@ -346,7 +365,7 @@ public sealed class MainWindow : Window
         return new PageState
         {
             Insets = i, Type = l.OrientationType, Angle = l.ReportedAngle, WindowOrientation = l.Angle == 270 ? -90 : l.Angle,
-            Screen = _device.ScreenReport, Platform = _device.Platform, MaxTouchPoints = _device.MaxTouchPoints, Touch = true,
+            Screen = _device.ScreenReport, Platform = _device.Platform, MaxTouchPoints = _device.MaxTouchPoints, Touch = _settings.Touch ?? true,
             Ios = Ios, Location = _settings.Location?.Json(), Permissions = new(_settings.Permissions), Svi = l.SmallViewportInset,
         };
     }
@@ -382,8 +401,8 @@ public sealed class MainWindow : Window
         ApplyZoom(l);
         UpdateTitle();
         if (!_started) return;
-        if (restartEngine) _ = RestartEngineAsync();
-        else _ = _engine.UpdateAsync(ContentSize(l), State(l));
+        if (restartEngine) _applied = RestartEngineAsync();
+        else _applied = _engine.UpdateAsync(ContentSize(l), State(l));
     }
 
     async Task RestartEngineAsync()
@@ -400,7 +419,7 @@ public sealed class MainWindow : Window
         var st = StyleFor(l);
         _view.SetStyle(st);
         if (_started && (before.Bar == Bar.Translucent) != (st.Bar == Bar.Translucent))
-            _ = _engine.UpdateAsync(ContentSize(l), State(l));
+            _applied = _engine.UpdateAsync(ContentSize(l), State(l));
         UpdateTitle();
     }
 
@@ -408,7 +427,7 @@ public sealed class MainWindow : Window
     {
         var l = Layout;
         var badge = _badge > 0 ? $"({_badge}) " : "";
-        Title = $"{badge}{_device.Name} — PWASim";
+        Title = $"{badge}{_device.Name} — PWASim{(ActiveAgent is { } who ? $" — Agent: {who}" : "")}";
         var orient = l.OrientationType.StartsWith("portrait") ? "Portrait" : "Landscape";
         var screen = _device.IsFoldable ? $"{l.Screen.Label} · " : "";
         var engine = string.IsNullOrEmpty(_engine.EngineVersion) ? "" : $" · WebKit {_engine.EngineVersion}";
@@ -516,7 +535,7 @@ public sealed class MainWindow : Window
                 if (persist) _settings.Permissions[$"{origin}|{kind}"] = answer;
                 SaveSettings();
                 var l = Layout;
-                _ = _engine.UpdateAsync(ContentSize(l), State(l));
+                _applied = _engine.UpdateAsync(ContentSize(l), State(l));
                 return JsonValue.Create(answer);
             }
             case "subscribe":
@@ -610,7 +629,7 @@ public sealed class MainWindow : Window
         _settings.Location = loc;
         SaveSettings();
         var l = Layout;
-        if (_started) _ = _engine.UpdateAsync(ContentSize(l), State(l));
+        if (_started) _applied = _engine.UpdateAsync(ContentSize(l), State(l));
     }
 
     void ResetPermissions()
@@ -619,7 +638,7 @@ public sealed class MainWindow : Window
         _push.RemoveAll();
         SaveSettings();
         var l = Layout;
-        if (_started) _ = _engine.UpdateAsync(ContentSize(l), State(l));
+        if (_started) _applied = _engine.UpdateAsync(ContentSize(l), State(l));
     }
 
     // ------------------------------------------------------------------ screenshots + self-test

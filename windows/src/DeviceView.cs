@@ -135,15 +135,16 @@ public sealed class DeviceView : Control
         return Math.Abs(ratioF - ratioS) < 0.02 ? Frame : null;
     }
 
-    /// Renders the device screen at device pixels (chrome overlay included), like the macOS Save Screenshot.
-    public static RenderTargetBitmap RenderScreen(DeviceLayout l, ChromeStyle st, IImage? frame)
+    /// Renders the device screen (chrome overlay included) like the macOS Save Screenshot: at device
+    /// pixels, or at `scale` pixels per point and only `area` (screen points) for agents.
+    public static RenderTargetBitmap RenderScreen(DeviceLayout l, ChromeStyle st, IImage? frame, double? scale = null, Rect? area = null)
     {
-        var s = l.Device.Scale;
-        var size = l.ScreenSize;
+        var s = scale ?? l.Device.Scale;
+        var r = area ?? new Rect(l.ScreenSize);
         // 96 DPI keeps one drawing unit = one pixel; the device scale is applied once, here.
-        var rtb = new RenderTargetBitmap(new PixelSize((int)Math.Round(size.Width * s), (int)Math.Round(size.Height * s)), new Vector(96, 96));
+        var rtb = new RenderTargetBitmap(new PixelSize((int)Math.Round(r.Width * s), (int)Math.Round(r.Height * s)), new Vector(96, 96));
         using (var dc = rtb.CreateDrawingContext())
-        using (dc.PushTransform(Matrix.CreateTranslation(-l.ScreenRect.X, -l.ScreenRect.Y) * Matrix.CreateScale(s, s)))
+        using (dc.PushTransform(Matrix.CreateTranslation(-l.ScreenRect.X - r.X, -l.ScreenRect.Y - r.Y) * Matrix.CreateScale(s, s)))
         {
             DeviceRenderer.Draw(dc, l, st, frame, DateTime.Now);
         }

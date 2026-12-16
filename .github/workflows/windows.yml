@@ -37,6 +37,9 @@ jobs:
           python -m json.tool shared/engines.json > $null
           node --check shared/runtime/pwasim-runtime.js
           node --check shared/runtime/pwasim-apis.js
+          node --check shared/runtime/pwasim-agent.js
+          python -m json.tool shared/mcp-tools.json > $null
+          python -m json.tool shared/agent-guides.json > $null
 
       - name: Build
         run: dotnet publish windows/PWASim.Windows.csproj -c Release -r win-x64 --self-contained -o windows/publish
@@ -58,6 +61,14 @@ jobs:
           if (-not (Test-Path $report)) { throw 'no dev tools report was written' }
           Get-Content $report
           if (-not (Select-String -Path $report -Pattern 'all dev tools checks pass' -Quiet)) { throw 'dev tools checks failed' }
+
+      - name: MCP self-test (every agent tool, over stdio)
+        timeout-minutes: 8
+        run: python -X utf8 scripts/mcp-selftest.py --app windows/publish/PWASim.exe --shots selftest-shots
+
+      - name: Agent guide pictures
+        timeout-minutes: 3
+        run: Start-Process windows/publish/PWASim.exe -ArgumentList '-agentGuideShot', (Join-Path $PWD 'selftest-shots') -Wait -NoNewWindow
 
       - name: Zip
         if: always()

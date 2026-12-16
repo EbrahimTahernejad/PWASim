@@ -60,6 +60,10 @@ public sealed class Settings
     public bool ShowSafeAreas { get; set; }
     public bool CleanStatusBar { get; set; }
     public SimLocation? Location { get; set; }
+    public bool DarkMode { get; set; }
+    public bool? Touch { get; set; }
+    public bool? AllowAgents { get; set; }      // null = yes
+    public string? GuideClient { get; set; }
     public Dictionary<string, string> Permissions { get; set; } = new();   // "origin|kind" -> granted | denied
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
@@ -91,17 +95,38 @@ public sealed class Settings
     }
 }
 
+/// A dialog on screen, so an agent can read and answer it like the user can.
+public sealed record OpenDialog(string Title, string Message, string[] Buttons, Action<int> Press, TextBox? Field)
+{
+    public string Summary => $"“{Title}” {(Message.Length > 0 ? Message + " " : "")}Buttons: {string.Join(" | ", Buttons)}.{(Field != null ? " It has a text field." : "")}";
+}
+
 /// Small modal dialogs, iOS alert wording.
 public static class Dialog
 {
+    public static OpenDialog? Current { get; private set; }
+    /// False while an agent is at work, so dialogs don't take the user's keyboard.
+    public static bool Activate { get; set; } = true;
+
+    static async Task Show(Window w, Window owner, OpenDialog d)
+    {
+        w.ShowActivated = Activate;
+        Current = d;
+        try { await w.ShowDialog(owner); }
+        finally { if (Current == d) Current = null; }
+    }
+
     /// Returns the index of the button pressed (the last one if the window is closed).
-    public static async Task<int> Ask(Window owner, string title, string message, params string[] buttons)
+    public static Task<int> Ask(Window owner, string title, string message, params string[] buttons) => Ask(owner, title, message, null, buttons);
+
+    public static async Task<int> Ask(Window owner, string title, string message, TextBox? field, string[] buttons)
     {
         var result = buttons.Length - 1;
         var w = Base(owner, title);
         var stack = new StackPanel { Spacing = 12, Margin = new Thickness(20) };
         stack.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(new TextBlock { Text = message, Opacity = 0.75, TextWrapping = TextWrapping.Wrap });
+        if (field != null) stack.Children.Add(field);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         for (int i = 0; i < buttons.Length; i++)
         {
@@ -112,7 +137,7 @@ public static class Dialog
         }
         stack.Children.Add(row);
         w.Content = stack;
-        await w.ShowDialog(owner);
+        await Show(w, owner, new OpenDialog(title, message, buttons, k => { result = k; w.Close(); }, field));
         return result;
     }
 
@@ -135,7 +160,7 @@ public static class Dialog
         row.Children.Add(cancel); row.Children.Add(send);
         stack.Children.Add(row);
         w.Content = stack;
-        await w.ShowDialog(owner);
+        await Show(w, owner, new OpenDialog(title, message, new[] { ok, "Cancel" }, k => { if (k == 0) result = box.Text; w.Close(); }, box));
         return result;
     }
 

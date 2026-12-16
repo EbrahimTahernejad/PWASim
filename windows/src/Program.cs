@@ -9,6 +9,8 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // `PWASim mcp`: the stdio MCP server agents start. No window.
+        if (args.Length > 0 && args[0] == "mcp") return McpBridge.Run(new Args(args));
         // `PWASim install-webkit` downloads the engine ahead of time (CI, offline machines).
         if (args.Length > 0 && args[0] == "install-webkit") return Engine.EnsureBrowser();
         return AppBuilder.Configure(() => new App(new Args(args)))
