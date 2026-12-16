@@ -11,6 +11,11 @@ Called through `method(for:)` with `@convention(c)` casts. Key-value coding is a
 | `devicePixelRatio` = device scale | `WKWebView _setOverrideDeviceScaleFactor:` |
 | `svh` vs `lvh` | `setMinimumViewportInset:maximumViewportInset:` (public on macOS 13.3+): the small viewport is the measured `smallViewportInset` shorter |
 | Push, notifications, badge prefs | `_setPushAPIEnabled:`, `_setNotificationsEnabled:`, `_setNotificationEventEnabled:`, `_setAppBadgeEnabled:` exist; see Push below |
+| Console for agents | `WKWebViewConfiguration _setShouldSendConsoleLogsToUIProcessForTesting:` and the UI delegate's `_webView:didReceiveConsoleLogForTesting:`: first argument only, no level, and not in r1860 and older. So page script also captures the console, and this adds what it can't see (CORS, CSP) |
+| Network log for agents | `WKWebView _setResourceLoadDelegate:` (`webView:resourceLoad:didSendRequest:`, `didReceiveResponse:`, `didCompleteWithError:response:`); works on r1860, r2405 and the system WebKit |
+| Page keeps running while covered | `WKWebView _setWindowOcclusionDetectionEnabled:` off, once an agent connects |
+
+Public API with a catch: `callAsyncJavaScript`'s Swift version is a symbol in WebKit's Swift overlay that older engine builds lack, so linking it stops the app from starting on them. PWASim calls the Objective-C method, and `scripts/build-macos.sh` fails if a Swift-only WebKit symbol is linked.
 
 The web view's frame is always the device's exact size in points. Zoom scales its container, so `innerWidth`/`innerHeight` stay exact at any zoom.
 

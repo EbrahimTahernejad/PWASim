@@ -34,6 +34,11 @@ Versions and sources: [libs/windows.md](libs/windows.md).
   - Mouse goes to the page through `page.Mouse`. The runtime turns it into touch events, as on macOS.
   - The wheel scrolls through `Mouse.WheelAsync`.
   - Text goes in through `Keyboard.InsertTextAsync`; Backspace, Enter, the arrow keys and editing shortcuts are pressed as keys.
+  - This WebKit has a `Touch` interface that can't be constructed, so the runtime supplies its own.
+- **AI agents:** `windows/src/Mcp.cs` (MCP server and named pipe), `AgentTools.cs` (the tools) and `AgentGuide.cs` (the setup guide); see [mcp.md](mcp.md).
+  - Input, dialogs, console and network go through Playwright's page API. A reload past the HTTP cache isn't available there, so `hard_reload` refetches the page's own files first.
+  - The app is started through `cmd /c start`, so it outlives the agent: clients end a server's whole process tree.
+- **Page dialogs:** `alert()`, `confirm()` and `prompt()` show as PWASim dialogs. "Leave this page?" is accepted.
 - **Services:** `windows/src/PushService.cs` ports `PushService`.
   - It listens on `127.0.0.1:47811`: the test page at `/test/`, and a Web Push endpoint per subscription that decrypts RFC 8291 `aes128gcm` payloads.
   - Permission prompts use the iOS wording.

@@ -388,6 +388,14 @@
     if (st.drag || st.v.hover || st.h.hover) return;
     st.t = setTimeout(() => { place(st.v, false); place(st.h, false); }, 900);
   }
+  // A new size moves the edges: hide rather than leave an indicator (say, one under the pointer) where the edge was.
+  window.addEventListener('resize', () => {
+    for (const st of indicators.values()) {
+      if (st.drag) continue;
+      clearTimeout(st.t);
+      for (const bar of [st.v, st.h]) { bar.on = bar.hover = false; bar.hit.style.opacity = 0; bar.hit.style.pointerEvents = 'none'; }
+    }
+  });
   document.addEventListener('scroll', (e) => show(e.target === document ? document.scrollingElement : e.target), { capture: true, passive: true });
   document.addEventListener('mousemove', (e) => {
     if (layer && layer.contains(e.target)) return;

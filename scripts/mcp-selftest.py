@@ -41,6 +41,7 @@ $('prompt').onclick = () => say('Prompt ' + prompt('Your name?', 'nobody'));
 $('notify').onclick = async () => say('Notify ' + await Notification.requestPermission());
 $('late').onclick = () => setTimeout(() => say('Arrived late'), 700);
 $('hold').onpointerdown = () => { t0 = performance.now(); }; $('hold').onpointerup = () => say('Held ' + Math.round(performance.now() - t0));
+window.touched = []; for (const t of ['touchstart', 'touchend']) addEventListener(t, (e) => touched.push(t + e.touches.length + e.changedTouches[0].identifier));
 window.keys = []; addEventListener('keydown', (e) => keys.push(e.key));
 for (let i = 1; i <= 20; i++) { const d = document.createElement('div'); d.role = 'listitem'; d.textContent = 'Item ' + i; $('list').append(d); }
 localStorage.setItem('token', 'abc'); document.cookie = 'seen=1';
@@ -198,6 +199,7 @@ def main():
         # ---- touch
         text, err, _ = c.tool("tap", ref=ref('button "Count'))
         check("tap by ref", not err and "Count 1" in ev("count.textContent") and ev("window.trusted") == "true", text)
+        check("a tap sends touch events and logs no error", ev("touched.slice(-2).join()") == "touchstart11,touchend01" and "Errors" not in text, ev("touched.join()") + " " + text)
         box = re.search(r'button "Count 1".*? @(\d+),(\d+) (\d+)×(\d+)', c.tool("snapshot")[0])
         x, y, w, h = map(int, box.groups())
         c.tool("tap", x=x + w / 2, y=y + h / 2)

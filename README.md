@@ -26,15 +26,35 @@ Finger scrolling (mouse drags, glide, rubber band, long press) in a real WKWebVi
 xcrun swiftc -O scripts/touch-selftest.swift -o build/touch-selftest && build/touch-selftest shared/runtime/pwasim-runtime.js
 ```
 
+The tools for AI agents, over MCP:
+
+```bash
+scripts/mcp-selftest.py
+```
+
 ### Download a build
 
-Every push to `main` builds the app in GitHub Actions (`.github/workflows/macos.yml`), runs `scripts/selftest.py` and `scripts/touch-selftest.swift`, and attaches `PWASim-macos-arm64.zip` and the posture screenshots to the run. A `v*` tag also publishes the zip as a release. The build is signed ad hoc, not notarized, so macOS quarantines the download; clear it once:
+Every push to `main` builds the app in GitHub Actions (`.github/workflows/macos.yml`), runs `scripts/selftest.py`, `scripts/touch-selftest.swift` and `scripts/mcp-selftest.py`, and attaches `PWASim-macos-arm64.zip` and the posture screenshots to the run. A `v*` tag also publishes the zip as a release. The build is signed ad hoc, not notarized, so macOS quarantines the download; clear it once:
 
 ```bash
 xattr -dr com.apple.quarantine PWASim.app
 ```
 
 The bundled test page is served at `http://localhost:47811/test/` (File › Open Test Page, ⇧⌘T). It shows every value a PWA can read: `env(safe-area-inset-*)`, viewport units, `display-mode`, `navigator.standalone`, orientation, events and API availability.
+
+## Use it from Claude Code, Codex and other agents
+
+PWASim is also an [MCP](https://modelcontextprotocol.io) server, so an AI agent can test and debug your app in it: real taps and typing, every posture, screenshots, console, network, storage, push, and a PWA check. **Develop › Connect an AI Agent…** shows the setup for each client with the right path. For example:
+
+```bash
+claude mcp add --scope user pwasim -- "/Applications/PWASim.app/Contents/MacOS/PWASim" mcp
+```
+
+```bash
+codex mcp add pwasim -- "/Applications/PWASim.app/Contents/MacOS/PWASim" mcp
+```
+
+Tools, behaviour and who can connect: [docs/mcp.md](docs/mcp.md).
 
 ## What it does
 
@@ -49,6 +69,7 @@ The bundled test page is served at `http://localhost:47811/test/` (File › Open
 | Motion | Rotate ⌘← / ⌘→ and Unfold/Fold ⇧⌘F animate and fire `resize`, `orientationchange` and `screen.orientation` `change`. A device only turns to positions it really allows. |
 | Engines | Engine menu: System WebKit, or Playwright's WebKit builds for iOS 15.4, 16.4, 17.4, 18.0, 18.5, 26.0, 26.4, 27.2, downloaded on demand. iOS-version-gated APIs follow the chosen engine. See [docs/engines.md](docs/engines.md). |
 | Web APIs | Notifications (iOS-style permission prompt, only from a tap), Web Push with a real local push endpoint that decrypts RFC 8291 payloads, Declarative Web Push (18.4+), Badging on the Dock icon, Wake Lock, Geolocation from Device › Location. iPhone gaps are enforced: no Fullscreen, no orientation lock, no Vibration, no Background Sync. See [docs/webkit-apis.md](docs/webkit-apis.md). |
+| AI agents | 18 tools over MCP (17 on Windows), with in-app setup guides. See [docs/mcp.md](docs/mcp.md). |
 | Feel | Remembers the device, posture, zoom, URL history, window position and engine. Web Inspector ⌥⌘I. Save Screenshot ⌘S (device pixels, chrome included). |
 
 ## Layout
@@ -59,11 +80,12 @@ The bundled test page is served at `http://localhost:47811/test/` (File › Open
 | `shared/devices.json` | Device geometry, measured. |
 | `shared/engines.json` | iOS version → WebKit revision → build per macOS. |
 | `windows/` | The Windows app (C#, .NET 10, Avalonia + Playwright's WebKit). |
-| `shared/runtime/` | JS injected into every page: `pwasim-runtime.js` (standalone, safe areas, orientation, touch) and `pwasim-apis.js` (iOS API surface, scroll indicators). Used by both apps. |
+| `shared/mcp-tools.json`, `shared/agent-guides.json` | The MCP tools' descriptions and the in-app setup guides. |
+| `shared/runtime/` | JS injected into every page: `pwasim-runtime.js` (standalone, safe areas, orientation, touch) and `pwasim-apis.js` (iOS API surface, scroll indicators), plus `pwasim-agent.js` (reads the page for agents) once an agent connects. Used by both apps. |
 | `testpage/` | The test page, its manifest and service worker. |
-| `scripts/` | `build-macos.sh` (build the app), `selftest.py` (check every posture against `devices.json`; `--app` for the Windows build), `touch-selftest.swift` (finger scrolling in WKWebView). |
+| `scripts/` | `build-macos.sh` (build the app), `selftest.py` (check every posture against `devices.json`; `--app` for the Windows build), `touch-selftest.swift` (finger scrolling in WKWebView), `mcp-selftest.py` (every agent tool). |
 | `.github/workflows/` | `macos.yml` and `windows.yml`: build, self-test, upload the app; release on `v*` tags. |
-| `docs/` | [devices](docs/devices.md), [engines](docs/engines.md), [Windows](docs/windows.md), [WebKit APIs](docs/webkit-apis.md), [verification](docs/verification.md), [libs](docs/libs/README.md), [iOS/WebKit landmarks research](docs/research-ios-webkit-landmarks.md). |
+| `docs/` | [AI agents](docs/mcp.md), [devices](docs/devices.md), [engines](docs/engines.md), [Windows](docs/windows.md), [WebKit APIs](docs/webkit-apis.md), [verification](docs/verification.md), [libs](docs/libs/README.md), [iOS/WebKit landmarks research](docs/research-ios-webkit-landmarks.md). |
 
 ## Windows
 
@@ -86,4 +108,7 @@ Launch arguments are read as defaults, for example `open build/PWASim.app --args
 | `-zoomMode physical/point/pixel/fit` | Zoom preset |
 | `-url <url>` | Page to open |
 | `-selfTest YES [-quitAfterSelfTest YES] [-selfTestShots <dir>] [-selfTestPause <s>]` | Walk every posture (as Develop › Run Posture Self-Test does), optionally saving a screenshot of each |
+| `mcp` (first argument) | Run as the MCP server for an agent, without a window; see [docs/mcp.md](docs/mcp.md) |
+| `-mcpSocket <path>` | Socket (pipe name on Windows) between the MCP server and the app |
+| `-agentGuideShot <dir>` | Save pictures of the agent setup guide and quit |
 | `-screenshotTo <dir>` | Save one screenshot 3 s after launch |

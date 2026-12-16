@@ -243,7 +243,9 @@
       }
     }
   }
-  if (S.touch && typeof window.Touch === 'undefined') {
+  // WebKit for Windows has a Touch it refuses to construct, so try it instead of looking for it.
+  const touchWorks = () => { try { new window.Touch({ identifier: 1, target: document }); new window.TouchEvent('touchstart'); return true; } catch (_) { return false; } };
+  if (S.touch && !touchWorks()) {
     window.Touch = class Touch {
       constructor(i) {
         Object.assign(this, { identifier: 0, target: null, clientX: 0, clientY: 0, pageX: 0, pageY: 0, screenX: 0, screenY: 0, radiusX: 11.5, radiusY: 11.5, rotationAngle: 0, force: 1 }, i || {});
