@@ -103,7 +103,7 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
     private var navigationStart = Date.distantPast
     private(set) var settled = 0                 // navigations that finished or failed
     private(set) var loadError: String?
-    private var pendingError: String?            // survives the load of the error page
+    private var errorPage: WKNavigation?         // our page about loadError: loading it doesn't clear the error
     private(set) var agentActive = false
     private lazy var agentSource = Resources.url("pwasim-agent", "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 
@@ -300,8 +300,7 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         facts = PageFacts()
         navigationStart = Date()
-        loadError = pendingError
-        pendingError = nil
+        if errorPage == nil || navigation !== errorPage { loadError = nil }
         onLoadingChanged?(true)
     }
 
@@ -325,8 +324,7 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
         onLoadingChanged?(false)
         let e = error as NSError
         if e.code == NSURLErrorCancelled { return }
-        pendingError = e.localizedDescription
-        loadError = pendingError
+        loadError = e.localizedDescription
         settled += 1
         let html = """
         <!doctype html><meta name=viewport content="width=device-width,viewport-fit=cover">
@@ -336,7 +334,7 @@ final class WebEngine: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerW
         <div><div style="font-size:17px;font-weight:600;margin-bottom:6px">Can't open the page</div>
         <div style="opacity:.7">\(e.localizedDescription.replacingOccurrences(of: "<", with: "&lt;"))</div></div>
         """
-        webView.loadHTMLString(html, baseURL: e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
+        errorPage = webView.loadHTMLString(html, baseURL: e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }

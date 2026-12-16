@@ -407,7 +407,7 @@ final class AgentController {
         mouse(.leftMouseUp, to)
         // Rest: two looks 150 ms apart that agree.
         var now = try await agent("scrollers")
-        for _ in 0..<40 { await pause(0.15); let n = try await agent("scrollers"); let same = NSDictionary(dictionary: n).isEqual(to: now); now = n; if same { break } }
+        for _ in 0..<40 { await pause(0.15); let n = try await agent("scrollers"); let same = NSDictionary(dictionary: n).isEqual(to: now) && flag(n, "moving") != true; now = n; if same { break } }
         var moved: [String] = []
         for k in Set(was.keys).union(now.keys).sorted() {
             let o = was[k] as? [Any], n = now[k] as? [Any]

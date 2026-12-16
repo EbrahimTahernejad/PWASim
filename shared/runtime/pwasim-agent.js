@@ -267,9 +267,10 @@
     } catch (e) { return out({ error: e.message }); }
   }
 
-  // Scroll positions that moved, to tell when a swipe has come to rest and what it did.
+  // Scroll positions that moved, to tell when a swipe has come to rest and what it did. `moving`: still
+  // gliding or springing back, when a press would only stop it, as on iOS.
   const scrollers = () => {
-    const o = { page: [Math.round(scrollX), Math.round(scrollY)] };
+    const o = { page: [Math.round(scrollX), Math.round(scrollY)], moving: !!(window.__pwasim && window.__pwasim.moving && window.__pwasim.moving()) };
     for (const n of document.querySelectorAll('*')) if (n !== document.scrollingElement && (n.scrollTop || n.scrollLeft)) o[refOf(n)] = [Math.round(n.scrollLeft), Math.round(n.scrollTop), describe(n)];
     return out(o);
   };

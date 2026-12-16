@@ -301,8 +301,10 @@ def main():
         check("tap outside the page is refused", err and "outside the page" in text, text)
         text, err, _ = c.tool("navigate", action="back")
         check("navigate back", not err and "MCP Test" in text, text)
+        text, err, _ = c.tool("navigate", url=f"http://localhost:{PORT + 1}/")
+        check("navigate reports a server that is down", err and "Couldn't open" in text, text)
         text, err, _ = c.tool("navigate", url="http://localhost:9/")
-        check("navigate reports a failed load", err and "Couldn't open" in text, text)
+        check("navigate reports a blocked port", err and "Couldn't open" in text, text + " | " + c.tool("status")[0])
         c.tool("navigate", url=BASE)
 
         # ---- device

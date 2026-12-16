@@ -553,7 +553,7 @@ public sealed partial class MainWindow
         {
             await Pause(0.15);
             var n = await Agent("scrollers");
-            var same = n.ToJsonString() == now.ToJsonString();
+            var same = n.ToJsonString() == now.ToJsonString() && Flag(n, "moving") != true;
             now = n;
             if (same) break;
         }

@@ -266,6 +266,7 @@
   // Mouse -> touch: a left-button press becomes one finger. Mouse events still
   // follow, as on iOS, unless the page cancels the touch.
   let finger = null;
+  let moving = () => false;   // a glide or spring-back is on screen
   const touchOf = (e, target) => new window.Touch({ identifier: 1, target, clientX: e.clientX, clientY: e.clientY, pageX: e.pageX, pageY: e.pageY, screenX: e.screenX, screenY: e.screenY });
   function fire(type, e) {
     const t = touchOf(e, finger.target);
@@ -440,6 +441,7 @@
 
     // -------- animation after release: per axis a glide, or a spring back from a stretch
     let anim = 0, animAt = 0, motion = null;   // motion: { n, x: axisState, y: axisState }
+    moving = () => !!anim && performance.now() - animAt < 100;
     // axisState: { mode: 'glide', v } (v: scroll units per ms) | { mode: 'spring', x0, v0, t } | null
     function stretchOf(m, ax) { const a = m[ax]; return a && a.mode === 'spring' ? a.cur || 0 : 0; }
     function frame(now) {
@@ -678,6 +680,7 @@
   window.__pwasim = Object.freeze({
     version: 1,
     state: () => JSON.parse(JSON.stringify(S)),
+    moving: () => moving(),
     update(next) {
       const angleChanged = (next.angle !== undefined && next.angle !== S.angle) || (next.wo !== undefined && next.wo !== S.wo);
       Object.assign(S, next);
