@@ -500,7 +500,9 @@
 
     // Held still for LONG_PRESS before moving: the press selects or drags instead of panning.
     // Measured from the press rather than set by a timer, which a throttled page can run late.
-    const isLong = (st) => !st.pan && performance.now() - st.t0 >= LONG_PRESS;
+    // Both by event times and by when they were handled: on a busy page either the press or the
+    // first move is handled late, and only one of the two gaps is stretched.
+    const isLong = (st, e) => !st.pan && Math.min(e.timeStamp - st.at, performance.now() - st.t0) >= LONG_PRESS;
     // WebKit sends selectstart on the press itself, before a long press can be told apart, and
     // that one is cancelled (a pan must not select). So after a long press the selection is
     // made here: from the press point to the pointer, as dragging a selection handle does.
@@ -551,14 +553,14 @@
         return;
       }
       if (isEditable(target) && target === document.activeElement) { g = null; return; }
-      g = { target, t0: performance.now(), x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, pan: null, samples: [] };
+      g = { target, t0: performance.now(), at: e.timeStamp, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, pan: null, samples: [] };
     }, true);
 
     window.addEventListener('pointermove', (e) => {
       if (!g || !e.isTrusted) return;
       if (g.stopper) { e.stopImmediatePropagation(); return; }
       if (!g.pan) {
-        if (isLong(g)) { selectTo(g, e); return; }
+        if (isLong(g, e)) { selectTo(g, e); return; }
         const dx = g.x0 - e.clientX, dy = g.y0 - e.clientY;
         if (Math.hypot(dx, dy) < SLOP) return;
         if (finger && finger.cancelled) { g = null; return; }
@@ -628,7 +630,7 @@
     // While a finger is down, no text selection or native drag without a long press, and no
     // mouse events once it pans (iOS sends none during a scroll).
     for (const n of ['selectstart', 'dragstart']) {
-      window.addEventListener(n, (e) => { if (g && !g.stopper && !isLong(g)) e.preventDefault(); }, true);
+      window.addEventListener(n, (e) => { if (g && !g.stopper && !isLong(g, e)) e.preventDefault(); }, true);
     }
     for (const n of ['mousemove', 'mouseup']) {
       window.addEventListener(n, (e) => { if (g && (g.pan || g.stopper)) e.stopImmediatePropagation(); }, true);

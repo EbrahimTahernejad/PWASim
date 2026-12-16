@@ -11,6 +11,8 @@ Called through `method(for:)` with `@convention(c)` casts. Key-value coding is a
 | `devicePixelRatio` = device scale | `WKWebView _setOverrideDeviceScaleFactor:` |
 | `svh` vs `lvh` | `setMinimumViewportInset:maximumViewportInset:` (public on macOS 13.3+): the small viewport is the measured `smallViewportInset` shorter |
 | Push, notifications, badge prefs | `_setPushAPIEnabled:`, `_setNotificationsEnabled:`, `_setNotificationEventEnabled:`, `_setAppBadgeEnabled:` exist; see Push below |
+| Agent input waits for the page | `WKWebView _doAfterProcessingAllPendingMouseEvents:` after each mouse event, so a busy page can't squash a press and its release together |
+| Agent input ignores the real mouse | WebKit fills in `buttons` from `+[NSEvent pressedMouseButtons]`. During an agent's gesture that method answers with the agent's button; otherwise a click anywhere on the Mac turned the agent's release into a move |
 | Console for agents | `WKWebViewConfiguration _setShouldSendConsoleLogsToUIProcessForTesting:` and the UI delegate's `_webView:didReceiveConsoleLogForTesting:`: first argument only, no level, and not in r1860 and older. So page script also captures the console, and this adds what it can't see (CORS, CSP) |
 | Network log for agents | `WKWebView _setResourceLoadDelegate:` (`webView:resourceLoad:didSendRequest:`, `didReceiveResponse:`, `didCompleteWithError:response:`); works on r1860, r2405 and the system WebKit |
 | Page keeps running while covered | `WKWebView _setWindowOcclusionDetectionEnabled:` off, once an agent connects |

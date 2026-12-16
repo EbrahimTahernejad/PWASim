@@ -215,6 +215,16 @@ def main():
         c.tool("tap", selector="#hold", kind="long_press")
         held = int(re.sub(r"\D", "", ev("out.textContent")) or 0)
         check("long press", held >= 500, f"{held} ms")
+        # A page busy for a moment must not squash a gesture into nothing. Several moments, to hit the press itself.
+        busy = "setTimeout(() => { const e = performance.now() + 900; while (performance.now() < e); }, %d)"
+        bad = []
+        for d in (10, 20, 30, 120, 160, 220):
+            ev("hold.scrollIntoView({block: 'center'})"); ev(busy % d)
+            c.tool("tap", selector="#hold", kind="long_press")
+            if int(re.sub(r"\D", "", ev("out.textContent")) or 0) < 500: bad.append(f"hold at {d} ms")
+            ev("scrollTo(0, 0)"); ev(busy % d)
+            if "The page scrolled" not in c.tool("swipe", direction="down")[0]: bad.append(f"swipe at {d} ms")
+        check("long press and swipe on a busy page", not bad, ", ".join(bad))
         ev("scrollTo(0, 0)")
         text, err, _ = c.tool("swipe", direction="down")
         check("swipe scrolls the page and glides", not err and "The page scrolled from 0 to" in text and float(ev("scrollY")) > 300, text)

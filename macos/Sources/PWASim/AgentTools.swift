@@ -27,6 +27,28 @@ extension NSAlert {
     func call(_ body: String, arguments: [String: Any], frame: WKFrameInfo?, world: WKContentWorld, done: @escaping (Any?, Error?) -> Void)
 }
 
+/// WebKit's own "the page has handled the mouse events so far" (private, in `WKWebView (WKTesting)`).
+@objc private protocol MouseQueue {
+    @objc(_doAfterProcessingAllPendingMouseEvents:)
+    func after(_ done: @escaping () -> Void)
+}
+
+/// WebKit fills in a mouse event's `buttons` from the real mouse. Someone clicking elsewhere while an
+/// agent taps would turn its release into a move: no pointerup, and no pointerdown on the next tap.
+/// During an agent's gesture, WebKit is told about the agent's button instead.
+extension NSEvent {
+    @MainActor fileprivate static var agentButtons: Int?
+    @MainActor fileprivate static let answerForAgents: Void = {
+        if let a = class_getClassMethod(NSEvent.self, #selector(getter: NSEvent.pressedMouseButtons)),
+           let b = class_getClassMethod(NSEvent.self, #selector(pwasimPressedMouseButtons)) { method_exchangeImplementations(a, b) }
+    }()
+    @objc fileprivate class func pwasimPressedMouseButtons() -> Int {
+        let real = pwasimPressedMouseButtons()   // the original, once exchanged
+        guard Thread.isMainThread else { return real }
+        return MainActor.assumeIsolated { agentButtons } ?? real
+    }
+}
+
 struct AgentError: LocalizedError {
     let errorDescription: String?
     init(_ s: String) { errorDescription = s }
@@ -341,6 +363,22 @@ final class AgentController {
         }
     }
 
+    /// Sends a mouse event and waits for the page to handle it. Without the wait, a page that is busy for
+    /// a moment gets the whole gesture at once: a long press of 0 ms, a swipe that scrolls nothing.
+    private func press(_ t: NSEvent.EventType, _ p: CGPoint, clicks: Int = 1) async {
+        _ = NSEvent.answerForAgents
+        NSEvent.agentButtons = t == .leftMouseUp ? 0 : 1
+        defer { if t == .leftMouseUp { NSEvent.agentButtons = nil } }
+        mouse(t, p, clicks: clicks)
+        let wv = sim.engine.webView!
+        guard wv.responds(to: NSSelectorFromString("_doAfterProcessingAllPendingMouseEvents:")) else { return }
+        var done = false
+        unsafeBitCast(wv, to: MouseQueue.self).after { done = true }
+        let end = Date() + 5
+        // A dialog the event opened holds the page until it is answered.
+        while !done, NSAlert.open == nil, Date() < end { await pause(0.002) }
+    }
+
     /// A press point in page coordinates, from a ref, a selector, or screen x and y.
     private func target(_ a: [String: Any]) async throws -> (CGPoint, String) {
         if str(a, "ref") != nil || str(a, "selector") != nil {
@@ -372,10 +410,10 @@ final class AgentController {
         }
         let (p, what) = try await target(a)
         let kind = str(a, "kind") ?? "tap"
-        mouse(.leftMouseDown, p)
+        await press(.leftMouseDown, p)
         await pause(kind == "long_press" ? 0.6 : 0.05)
-        mouse(.leftMouseUp, p)
-        if kind == "double_tap" { await pause(0.06); mouse(.leftMouseDown, p, clicks: 2); await pause(0.05); mouse(.leftMouseUp, p, clicks: 2) }
+        await press(.leftMouseUp, p)
+        if kind == "double_tap" { await pause(0.06); await press(.leftMouseDown, p, clicks: 2); await pause(0.05); await press(.leftMouseUp, p, clicks: 2) }
         let verb = ["double_tap": "Double-tapped", "long_press": "Long-pressed"][kind] ?? "Tapped"
         return "\(verb) \(what) at \(fmt((p.x + origin.x).rounded())),\(fmt((p.y + origin.y).rounded()))." + (await aftermath(m))
     }
@@ -401,15 +439,17 @@ final class AgentController {
         }
         guard box.insetBy(dx: -4, dy: -4).contains(from) else { throw AgentError("The swipe starts outside the page.") }
         let was = try await agent("scrollers")
-        let time = max(0.03, ms(a, "duration_ms", 250)), steps = max(3, Int(time / 0.016)), start = Date()
-        mouse(.leftMouseDown, from)
+        let time = max(0.03, ms(a, "duration_ms", 250)), steps = max(3, Int(time / 0.016)), step = time / Double(steps)
+        await press(.leftMouseDown, from)
+        var next = Date() + step
         for i in 1...steps {
-            await pause(start.timeIntervalSinceNow + time * Double(i) / Double(steps))
+            await pause(next.timeIntervalSinceNow)
+            next = max(next, Date() - step) + step   // after a stall, carry on at the same speed
             let k = Double(i) / Double(steps)
-            mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k))
+            await press(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k))
         }
         await pause(ms(a, "hold_ms", 0))
-        mouse(.leftMouseUp, to)
+        await press(.leftMouseUp, to)
         // Rest: two looks 150 ms apart that agree.
         var now = try await agent("scrollers")
         for _ in 0..<40 { await pause(0.15); let n = try await agent("scrollers"); let same = NSDictionary(dictionary: n).isEqual(to: now) && flag(n, "moving") != true; now = n; if same { break } }
